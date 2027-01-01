@@ -1,0 +1,15 @@
+{
+  "challenge_module": "HonestChallenge",
+  "solution_module": "Honest",
+  "theorem_names": [
+    "HonestForecasters.upper_bound",
+    "HonestForecasters.uniform_upper_bound",
+    "HonestForecasters.lower_bound",
+    "HonestForecasters.no_sqrt_NT_lower_bound"
+  ],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

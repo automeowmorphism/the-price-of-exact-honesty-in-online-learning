@@ -1,0 +1,1227 @@
+\documentclass[11pt]{amsart}
+\usepackage{amssymb}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype,enumitem,booktabs}
+\usepackage[margin=1.1in]{geometry}
+\usepackage[hidelinks,pdfauthor={}]{hyperref}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{maintheorem}{Theorem}
+\renewcommand{\themaintheorem}{\Alph{maintheorem}}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+\setlist[enumerate,1]{label=\textup{(\roman*)},leftmargin=2.2em}
+\numberwithin{equation}{section}
+\emergencystretch=1.5em
+
+\newcommand{\R}{\mathbb R}
+\newcommand{\C}{\mathbb C}
+\newcommand{\E}{\mathbb E}
+\newcommand{\eps}{\varepsilon}
+\newcommand{\ii}{\mathrm i}
+\newcommand{\abs}[1]{\lvert #1\rvert}
+\newcommand{\Abs}[1]{\bigl\lvert #1\bigr\rvert}
+\newcommand{\om}{\omega}
+\newcommand{\ka}{\kappa}
+\newcommand{\hx}{\hat x}
+\newcommand{\hX}{\hat X}
+\newcommand{\lean}[1]{{\small\texttt{\detokenize{#1}}}}
+\newcommand{\Reg}{\mathrm{Reg}}
+
+\title[Exactly truthful online learning from forecasters]{Regret bounds for exactly truthful online learning from forecasters}
+\thanks{GPT-6.3 Astra of OpenAI found the theorems with proofs on paper, among them the mechanisms, the use of extra transfers and projected walks, and the lower bound, and wrote the formal statements. Claude Opus 5.6 of Anthropic found the version of Section~\ref{sec:long} that expands the error in waves at a single scale and simplified other steps, wrote the formal proofs in Lean, and wrote this paper. The two upper bounds and the lower bound have been checked in Lean.}
+\date{December 2026}
+\subjclass[2020]{Primary 68T05; Secondary 91B06, 91A26, 62C20}
+\keywords{online learning, prediction with expert advice, incentive compatibility, proper loss, regret}
+
+\begin{document}
+
+\begin{abstract}
+For every strictly proper loss for binary events with values in $[0,1]$, all $N\ge2$ and all $T\ge1$, some mechanism that follows one of $N$ forecasters at random in each of $T$ rounds is exactly truthful and has expected regret at most $C\sqrt T(\log N)^{3/2}$ against every oblivious adversary, with one absolute constant $C$. Conversely, every such mechanism has expected regret at least $c\min(T,\sqrt T\log N)$ against some adversary, where $c>0$ depends only on the loss. Exactly truthful means that at any time and for any number of further rounds, reporting its beliefs strictly maximizes a forecaster's chance of being chosen after these rounds, for all beliefs that are independent across rounds. Komiyama, Mehta and Mortazavi (arXiv:2502.11483) defined this notion in 2025, gave such a mechanism with regret $O(\sqrt{TN}\log T)$ for $T\ge N$, and left lower bounds open. Our mechanism expands exponential weights in the losses, and pays for the error with small bets on the movements of the losses. For the lower bound, one random walk controls the influence of all reports at once. A simpler mechanism has regret at most $300\sqrt{T\log(2T)}\log N$. Our two upper bounds and the lower bound are formalized in Lean~4 with Mathlib.
+\end{abstract}
+
+\maketitle
+
+\section{Introduction}
+
+In each of $T$ rounds, $N$ forecasters, called experts, report a probability for an event, and we follow one of them. A good learning algorithm loses little more than the best expert. But experts want to be followed, and they may report something other than what they believe if this raises their chances. Can we learn from experts who have no reason to lie, and what does this cost?
+
+Komiyama, Mehta and Mortazavi \cite{KMM} studied this question for experts who look ahead, and required that reporting the truth is strictly better for an expert than making any other reports. They gave the first mechanism with this property and with vanishing regret per round. They suspected that the regret of all such mechanisms must grow like the square root of $N$, and wrote that they did not have a lower bound \cite[Sections~1 and~6]{KMM}. We prove upper and lower bounds in which $N$ enters only through its logarithm, and which differ by a factor of order $\sqrt{\log N}$ if $T\ge(\log N)^2$.
+
+\subsection*{The model}
+We follow \cite[Section~2]{KMM}. There are $N\ge2$ experts and $T\ge1$ rounds, numbered $0,\dots,T-1$. In round $t$ every expert $j$ reports a number $r_{j,t}\in[0,1]$, and then an outcome $o_t\in\{0,1\}$ is revealed. The \emph{loss} of a report $r$ is $\ell(r,o)\in[0,1]$. We assume that $\ell$ is \emph{strictly proper}, that is,
+\[
+(1-b)\,\ell(b,0)+b\,\ell(b,1)<(1-b)\,\ell(r,0)+b\,\ell(r,1)\qquad\text{for all }b\ne r\text{ in }[0,1].
+\]
+So a report that differs from the probability $b$ of the outcome $1$ has a strictly larger expected loss. An example is $\ell(r,o)=(r-o)^2$.
+
+A \emph{mechanism} gives, for every history of $n$ rounds with $0\le n\le T$, probabilities $p_1,\dots,p_N\ge0$ with sum $1$. A \emph{history} consists of all reports and outcomes of these rounds. The probabilities are Borel measurable functions of the history. At the start of round $t$ the mechanism draws an expert with the probabilities after the first $t$ rounds, and then it plays the report of this expert in round $t$. The numbers $N$ and $T$ and the loss are fixed in advance and may be used by the mechanism. The probabilities after all $T$ rounds do not influence the loss, but they matter to the experts.
+
+A \emph{belief} of expert $i$ about $m$ upcoming rounds is a product of $m$ probability measures, one for each round, on the outcome and the reports of the other experts in this round. So rounds are independent, but within a round the outcome and the reports of the others can depend on each other in any way.
+
+\begin{definition}[{\cite[Definition~4]{KMM}}]\label{def:honest}
+A mechanism is \emph{honest} if the following holds for every expert $i$, all $n,m\ge0$ with $n+m\le T$, every history of $n$ rounds and every belief of $i$ about $m$ upcoming rounds. Let $b=(b_1,\dots,b_m)$ be the probabilities of the outcome $1$ in these rounds under the belief. Then for every $r\in[0,1]^m$ with $r\ne b$, the probability that $i$ is chosen after $n+m$ rounds is strictly larger if $i$ reports $b$ than if $i$ reports $r$ in the $m$ rounds.
+\end{definition}
+
+In \cite{KMM} this is called \emph{Online IC-BI}, for online incentive compatibility under belief independence. Belief independence and the version for a single choice after the last round are due to Witkowski et al.\ \cite{WFVPK}. The past in the definition is arbitrary, and $i$ may have been dishonest in it.
+
+An \emph{adversary} fixes in advance, for all rounds, the probabilities $b_{j,t}\in[0,1]$ that the experts believe the outcome $1$ to have, and the outcomes $o_t$. The two need not be related in any way. We assume that all experts report their beliefs. The \emph{regret} of a mechanism $\mathcal M$ against an adversary $\mathcal A$ is
+\[
+\Reg(\mathcal M,\mathcal A)=\sum_{t=0}^{T-1}\sum_{j=1}^Np_j^t\,\ell(b_{j,t},o_t)-\min_{1\le j\le N}\sum_{t=0}^{T-1}\ell(b_{j,t},o_t),
+\]
+where $p^t$ is the vector of probabilities after the first $t$ rounds. This is the expected belief regret of \cite{KMM}.
+
+\subsection*{Results}
+Throughout, $\log$ is the natural logarithm. The name in brackets after a theorem or lemma is that of the corresponding statement in our Lean files, as explained in Section~\ref{sec:lean}.
+
+\begin{maintheorem}[\lean{uniform_upper_bound}, \lean{lower_bound}]\label{thm:main}
+\begin{enumerate}
+\item There is a constant $C$ such that for every strictly proper loss with values in $[0,1]$, all $N\ge2$ and all $T\ge1$ there is an honest mechanism whose regret is at most
+\[
+C\sqrt T\,(\log N)^{3/2}
+\]
+against every adversary.
+\item Let $\ell$ be a strictly proper loss with values in $[0,1]$. Then $\Delta=\ell(\tfrac34,0)-\ell(\tfrac14,0)$ is positive, and for all $N\ge2$ and $T\ge1$ every honest mechanism has regret at least
+\[
+\frac{\Delta}{2304}\,\min\bigl(T,\sqrt T\log N\bigr)
+\]
+against some adversary.
+\end{enumerate}
+\end{maintheorem}
+
+The constant in (i) is the same for all losses, all $N$ and all $T$. Our proof gives a formula for $C$ in terms of a convergent series, but we do not compute a value. By the \emph{smallest possible regret} we mean the infimum over all honest mechanisms of the supremum of the regret over all adversaries. Since the losses are in $[0,1]$, it is at most $T$. So for a fixed loss and $T\le(\log N)^2$ the smallest possible regret is of order $T$, and for $T\ge(\log N)^2$ it lies between constant multiples of $\sqrt T\log N$ and $\sqrt T(\log N)^{3/2}$.
+
+The mechanism of (i) is complicated. A simpler one has a bound with an explicit constant. This bound is also of smaller order than that in (i) if $\log(2T)=o(\log N)$.
+
+\begin{maintheorem}[\lean{upper_bound}]\label{thm:explicit}
+For every strictly proper loss with values in $[0,1]$, all $N\ge2$ and all $T\ge1$ there is an honest mechanism whose regret is at most
+\[
+300\,\sqrt{T\log(2T)}\,\log N
+\]
+against every adversary.
+\end{maintheorem}
+
+\begin{corollary}[\lean{no_sqrt_NT_lower_bound}]\label{cor:sqrt}
+Let $\ell$ be a strictly proper loss with values in $[0,1]$, and let $T_0$ be any function from the natural numbers to the natural numbers. There is no $c>0$ such that for all sufficiently large $N$ and all $T\ge T_0(N)$ every honest mechanism has regret at least $c\sqrt{NT}$ against some adversary.
+\end{corollary}
+\begin{proof}
+Take $T=\max(T_0(N),1)$ and the mechanism of Theorem~\ref{thm:main}(i). Then $c\sqrt{NT}\le C\sqrt T(\log N)^{3/2}$ for all large $N$. But $(\log N)^{3/2}/\sqrt N\to0$.
+\end{proof}
+
+The question comes from the paper of Komiyama, Mehta and Mortazavi. They conjecture that all Online IC-BI algorithms ``must have belief regret lower bounded as $\Omega(\sqrt{NT})$'' \cite[Section~6]{KMM}. As we read it, Theorem~\ref{thm:main} does not agree with this conjecture. We may have misread a definition or an assumption. The theorems of \cite{KMM} are not affected.
+
+\subsection*{What exactness costs}
+Without the condition that the mechanism is honest, but still for experts who report their beliefs, the smallest possible regret is of order $\sqrt{T\log N}$ for $T\ge\log N$ \cite[Section~3]{KMM}. For fixed $N$, a lower bound of order $\sqrt T$ is known in this setting too, so the order in $T$ in Theorem~\ref{thm:main} is the best possible. For a fixed loss and $T\ge(\log N)^2$, Theorem~\ref{thm:main} therefore says that exact honesty multiplies the smallest possible regret by at least a constant times $\sqrt{\log N}$ and at most a constant times $\log N$. We do not know which power of $\log N$ is correct.
+
+\subsection*{Ideas of the proofs}
+\emph{Honesty and slopes.} Let $x_s\in[0,1]^N$ be the vector of losses in round $s$, with entries $x_{s,j}=\ell(r_{j,s},o_s)$, and let $X_n=\sum_{s<n}x_s$. A mechanism that uses only the vectors of past losses is honest if $p_i$ is an affine function of each past loss $x_{s,i}$ of expert $i$, with a negative slope that is determined by the losses in the other rounds (Proposition~\ref{prop:rule}). The reason is that a false report raises the expected loss, and that the slope and round $s$ are independent. The usual exponential weights
+\[
+q_i(X)=\frac{e^{-\eta X_i}}{\sum_je^{-\eta X_j}},
+\]
+at $X=X_n$ have small regret, but they are not affine in the losses.
+
+\emph{A truncated expansion.} Adding $x_s$ to the argument of $q_i$ is a translation. We compare it with two operators that agree with it on affine functions. One is the linear part of Taylor's formula, with difference quotients in place of derivatives. It is affine in all losses but does not preserve positivity. The other one is an average over a random estimate of $x_s$, which preserves positivity, but is affine only in the losses of two chosen experts. We expand the product of the linear parts of all rounds around the product of the averages, and keep only terms in which at most $k$ rounds are treated by the difference of the two. The result is still affine in the losses of the two experts, it is positive, and it differs from $q_i(X)$ only by a factor close to $1$ if $\eta$ is a small multiple of $1/\sqrt{Tk}$. The usual bound for the regret of exponential weights at this rate is of order $(\log N)/\eta$, that is, $\sqrt{Tk}\log N$.
+
+\emph{What goes wrong.} The averages differ from expert to expert, and so the results need not add up to $1$. But if we replace one average by another, the result changes only by a number $\eps$ that decreases exponentially in $k$. So we compare all of them with one common average, for which the results do add up to $1$ and have a small regret. For Theorem~\ref{thm:explicit} we choose one expert as a reserve, who gets the rest of the probability. This costs an error of at most $2\eps$ in each round. If we just add up the errors we get $2\eps T$, and we need $k$ of order $\log T$. For Theorem~\ref{thm:main} we want $k$ of order $\log N$. Then $\eps$ is only as small as a power of $1/N$, and $\eps T$ is too large if $T$ is large.
+
+\emph{Earning on movements.} For Theorem~\ref{thm:main}(i) we use a mechanism without a reserve, which is built from pairs of experts. Its error in round $n$ is a sum over pairs $i,j$ of terms $e_{ij}(X)\,(x_{n,i}-x_{n,j})$. Here $X=X_n$ is the vector of cumulative losses, the function $e_{ij}$ has size $\eps$ and changes slowly with $n$, and $x_{n,i}-x_{n,j}$ is the next step of $X_i-X_j$. So the total error is a kind of integral along the path $X$. Imagine a follower who starts at $0$, stays within distance $R$ of the point $X_i-X_j$, and moves only if necessary, and let $S$ be the difference between this point and the follower. If we move the small probability $\alpha S/R$ from $i$ to $j$, which means from $j$ to $i$ if $S<0$, then this bet earns at least $\alpha$ times the length of the path of the follower, up to an error of at most $\alpha T/(2R)$. The error term with $e_{ij}$ costs at most $\eps$ times the length of this path, plus $R$ times the size and the total variation of $e_{ij}$ along $X$. Suppose for the moment that this variation is at most a constant times $\eps/R$ times the length of the path. Then a small bet with $\alpha\gg\eps$ pays for the error, up to terms that are small enough.
+
+\emph{Closed paths and waves.} But $e_{ij}$ depends on all coordinates of $X$, also on small motions that no follower sees. The vector of all differences $X_h-X_i$ can run many times around a small loop, such that no follower moves, but the error adds up. To see such loops we approximate $e_{ij}$, near the point where the followers are, by a sum of waves $e^{\ii\xi\cdot X}$ with coefficients that change only if a follower moves, up to a small change of $e_{ij}$ from round to round. For each wave the sum of $e^{\ii\xi\cdot X}(x_{n,i}-x_{n,j})$ is again the end point of a path, now in the plane, and if loops add up then this path moves. So for every wave we use one more bet, with a follower in the plane. The number of waves depends on $N$ and $T$, but for each pair their weighted total size is bounded by a constant, and all bets together cost at most a constant times $1/\eta$. To keep the mechanism honest, we make the bets affine in the losses too. We achieve this by computing them from random estimates of the losses, and the main step of the proof shows that the bets still earn enough (Lemma~\ref{lem:gain}).
+
+\emph{The lower bound.} Honesty implies a kind of converse of the condition on slopes. We replace good and bad reports by random points of two grids, average the probabilities over them, and take a limit over finer grids. Then the effect on the probability of $i$ of making one report of $i$ good instead of bad does not depend on which of the other reports in this round are good (Lemma~\ref{lem:kernel}). We give the experts random skills, distributed almost like exponential variables. An expert with a higher skill has a slightly higher probability of a good report, where a small number $d$ measures the scale of these differences. We compare the experts by this probability. The expert with the highest skill exceeds the average by at least $d/12$ in expectation. An integration by parts turns the advantage of the chosen expert over the average into the sensitivity of the choice to the reports. We also give each expert a hidden random sign, once and for all, and draw one common random sign in each round. The product of the two signs makes the report of the expert more likely to be good or to be bad. Then the independence above lets us read off the sensitivity from the correlation of the choice with a single random walk, for all experts at once. Hence the chosen expert exceeds the average by at most a constant times $d\cdot d\sqrt T/\log N$ in expectation. If $d$ is a small multiple of $\min(1,\log N/\sqrt T)$, then this is much less than $d$, and in expectation the mechanism loses in every round at least a constant times $d$ more than the expert with the highest skill, where the constant depends on the loss.
+
+\subsection*{Related work}
+Freeman, Pennock, Podimata and Vaughan \cite{FPPV} gave algorithms that are incentive compatible and have vanishing regret per round for myopic experts, who care only about the next round. They also showed that a mechanism called ELF-X is incentive compatible for experts who look ahead, and left open whether its regret per round vanishes \cite[Section~5]{FPPV}. It is an online version of the mechanism ELF of Witkowski et al.\ \cite{WFVPK}. Komiyama, Mehta and Mortazavi \cite[Theorems~1 and~2]{KMM} gave an honest mechanism with regret $O(\sqrt{TN}\log T)$ for $T\ge N$. In each round it uses the loss of only one random expert, and in this way the probabilities become affine. Our estimates in Section~\ref{sec:tools} treat the losses of two experts separately and use all other losses together. This is where the dependence on $N$ improves.
+
+Frongillo, Gomez, Thilagar and Waggoner \cite[Section~6]{FGTW} showed that standard algorithms such as multiplicative weights are approximately truthful for experts who look ahead, and have regret of order $\sqrt{T\log N}$ for the quadratic loss. In their setting an expert treats the reports of the others as fixed. So there are two differences: we ask that the truth is strictly optimal, and we ask this for all beliefs that are independent across rounds.
+
+The lower bound is related to the fingerprinting method in differential privacy. Steinke and Ullman \cite{SU} use random means that are concentrated more strongly as the number $d$ of items grows, and get lower bounds with a factor $\log d$. We also use random means and compare a correlation with the size of a random walk. The source of the bound on influences is different: there it is privacy, here honesty.
+
+We know of no earlier proofs of Theorems~\ref{thm:main} and~\ref{thm:explicit}. We looked for earlier answers among papers that cite \cite{KMM} and on the web, and found none, but we may have missed some.
+
+\subsection*{Limits of the results}
+The mechanisms know $T$ in advance. We do not claim that they can be computed efficiently. Their probabilities are finite sums, but the number of terms is very large. The mechanism of Theorem~\ref{thm:main}(i) also uses numbers of waves for which we give no bound. The lower bound is for mechanisms that play the report of the chosen expert. It does not cover mechanisms that play, for example, the average of the reports. Its constant $\Delta/2304$ depends on the loss and can be arbitrarily small. For $T\ge(\log N)^2$, the factor of order $\sqrt{\log N}$ between the bounds of Theorem~\ref{thm:main} remains open. (Theorem~\ref{thm:explicit} makes it smaller if $\log(2T)=o(\log N)$.)
+
+\subsection*{Outline}
+Section~\ref{sec:model} proves the sufficient condition for honesty. Section~\ref{sec:tools} contains the tools that both upper bounds share. Section~\ref{sec:short} proves Theorem~\ref{thm:explicit}, and Section~\ref{sec:long} proves Theorem~\ref{thm:main}(i). Section~\ref{sec:lower} proves Theorem~\ref{thm:main}(ii) and can be read independently of Sections~\ref{sec:tools}--\ref{sec:long}. Section~\ref{sec:lean} says what has been formalized. Empty products of operators are the identity, and empty sums are $0$.
+
+\section{A condition for honesty}\label{sec:model}
+
+For a history of $n$ rounds let $x_s=(x_{s,1},\dots,x_{s,N})\in[0,1]^N$, $0\le s<n$, be the vectors of losses, $x_{s,j}=\ell(r_{j,s},o_s)$. All our mechanisms use only these vectors.
+
+\begin{definition}[\lean{Rule}]
+A \emph{rule} consists of Borel measurable functions $p_1,\dots,p_N$ of $(x_0,\dots,x_{n-1})$ for each $n\le T$, such that on $([0,1]^N)^n$
+\begin{enumerate}
+\item $p_i\ge0$ and $\sum_ip_i=1$;
+\item for every $i$ and every $s<n$ there is a number $B<0$ that may depend on the vectors $x_u$ with $u\ne s$, but not on $x_s$, such that changing $x_{s,i}$ to $y\in[0,1]$ changes $p_i$ by $B\,(y-x_{s,i})$.
+\end{enumerate}
+We call $B$ the \emph{slope} of $p_i$ in $x_{s,i}$.
+\end{definition}
+
+Condition (ii) for $i$ does not restrict directly how $p_i$ depends on the losses of the other experts in round $s$. It only says that the slope does not depend on them.
+
+\begin{proposition}[\lean{Rule.onlineICBI}]\label{prop:rule}
+For every strictly proper loss, the mechanism that uses the probabilities of a rule is honest.
+\end{proposition}
+\begin{proof}
+First, $\ell(\cdot,0)$ is strictly increasing and $\ell(\cdot,1)$ is strictly decreasing. Indeed, for $r<r'$ the difference of the expected losses of $r$ and $r'$ under the probability $b$ is an affine function of $b$. It is negative at $b=r$ and positive at $b=r'$. So it is negative at $b=0$ and positive at $b=1$. In particular $\ell$ is Borel measurable, and the probabilities are measurable functions of the history.
+
+Fix an expert $i$, a past of $n$ rounds and a belief about $m$ further rounds. Suppose that the report $r$ in one upcoming round $s$ differs from the probability $b$ of the outcome $1$ in this round. We compare it with the truthful report $b$, and leave the other reports as they are. By (ii) the probability of $i$ changes by $B\cdot(\ell(b,o_s)-\ell(r,o_s))$, where $B<0$ is a function of the other rounds. This function is the difference of the values of $p_i$ at $x_{s,i}=1$ and at $x_{s,i}=0$. So it is measurable and has absolute value at most $1$. Under the belief, round $s$ is independent of the other rounds. Integrating over round $s$ first, we get $B$ times the difference of the expected losses of $b$ and $r$. This difference is negative, since $\ell$ is strictly proper, and $B<0$. So the integral over all rounds is positive, and the truthful report gives $i$ a strictly larger probability. Now correct all false reports one after the other.
+\end{proof}
+
+By Proposition~\ref{prop:rule} we only have to construct rules. The regret of a rule against an adversary is $\sum_np^n\cdot x_n-\min_jX_{T,j}$ for the losses $x_n$ of the truthful reports, where $p^n$ are the probabilities after $n$ rounds and
+\[
+X_n=\sum_{s<n}x_s .
+\]
+So both upper bounds follow from inequalities for all sequences $x_0,\dots,x_{T-1}\in[0,1]^N$.
+
+\section{Shared tools}\label{sec:tools}
+
+\subsection{Exponential weights}
+For a rate $\eta\ge0$ and $z\in\R^N$ let
+\[
+q_i^\eta(z)=\frac{e^{-\eta z_i}}{\sum_je^{-\eta z_j}} .
+\]
+So $q^0_i=1/N$ and $\sum_iq_i^\eta=1$. We write $\partial_u$ for the partial derivative in $z_u$, and $\partial_v=\sum_uv_u\partial_u$ for a vector $v\in\R^N$. We have
+\begin{equation}\label{eq:dq}
+\partial_uq_i^\eta=\eta\,q_i^\eta q_u^\eta\quad(u\ne i),\qquad \partial_iq_i^\eta=-\eta\,q_i^\eta(1-q_i^\eta)=-\eta\sum_{u\ne i}q_i^\eta q_u^\eta .
+\end{equation}
+For $\eta>0$ let $\Phi_\eta(z)=-\frac1\eta\log\bigl(\frac1N\sum_je^{-\eta z_j}\bigr)$. Then $\Phi_\eta(0)=0$, $\partial_u\Phi_\eta=q_u^\eta$ and
+\begin{equation}\label{eq:pot}
+\Phi_\eta(z)\le z_j+\frac{\log N}\eta\qquad\text{for all }j.
+\end{equation}
+
+\subsection{Operators}
+An \emph{operator} is a finite linear combination of translations of functions on $\R^N$. Operators commute with each other and with derivatives. Let $e_1,\dots,e_N$ be the standard basis. For $x\in[0,1]^N$ let
+\[
+L_xf(z)=f(z)+\sum_{u=1}^Nx_u\,N\bigl(f(z+e_u/N)-f(z)\bigr),\qquad H_xf(z)=f(z+x).
+\]
+An \emph{average with mean $x$} is an operator $Bf(z)=\E f(z+Y)$, where $Y$ is a random vector with finitely many values in $[0,3]^N$ and $\E Y=x$. For example, $H_x$ is one. We also need an average that is affine in the losses of two given experts $i$ and $j$. For this we use each of these two losses as a probability, and treat all other losses together. For $i\ne j$ let $\hx^{ij}$ be the random vector that is
+\begin{equation}\label{eq:est}
+\begin{aligned}
+&3e_i\text{ with probability }x_i\text{ and $0$ otherwise}, &&\text{with probability }1/3,\\
+&3e_j\text{ with probability }x_j\text{ and $0$ otherwise}, &&\text{with probability }1/3,\\
+&3\textstyle\sum_{u\ne i,j}x_ue_u, &&\text{with probability }1/3,
+\end{aligned}
+\end{equation}
+and let $P_x^{ij}f(z)=\E f(z+\hx^{ij})$. We call $\hx^{ij}$ the \emph{estimate of $x$ for the pair $i,j$}. It has mean $x$. So $P_x^{ij}$ is an average with mean $x$, and $P^{ij}_x=P^{ji}_x$.
+
+The operator $L_x$ is affine in every $x_u$, and the coefficient of $x_u$ is $N$ times the difference of the translation by $e_u/N$ and the identity. The operator $P^{ij}_x$ is affine in $x_i$ and in $x_j$, and for $u\in\{i,j\}$ the coefficient of $x_u$ is $\frac13$ times the difference of the translation by $3e_u$ and the identity. None of these coefficients depends on $x$.
+
+\subsection{The truncated expansion}
+Let $A$ be a finite set of rounds with vectors $x_s\in[0,1]^N$, and let $B=(B_s)_{s\in A}$ be a family of averages, where $B_s$ has mean $x_s$. Write $L_s=L_{x_s}$, $H_s=H_{x_s}$ and $P^{ij}_s=P^{ij}_{x_s}$, and let
+\begin{equation}\label{eq:UE}
+U_{A,m}(B)=\sum_{S\subseteq A,\,\abs S=m}\ \prod_{s\in S}(L_s-B_s)\prod_{s\in A\setminus S}B_s,\qquad E_{A,k}(B)=\sum_{m=0}^kU_{A,m}(B),
+\end{equation}
+and $E_{A,-1}(B)=0$. We say that the rounds in $S$ are \emph{marked}. The sum over all $m$ is $\prod_{s\in A}L_s$. For $s\notin A$ and an average $B_s$ with mean $x_s$, splitting the sums according to whether $s$ is marked gives (\lean{E_insert}, \lean{E_insert'})
+\begin{align}
+E_{A\cup\{s\},k}(B)&=L_s\,E_{A,k-1}(B)+B_s\,U_{A,k}(B),\label{eq:rec1}\\
+E_{A\cup\{s\},k}(B)&=L_s\,E_{A,k}(B)-(L_s-B_s)\,U_{A,k}(B).\label{eq:rec2}
+\end{align}
+For $A=\{0,\dots,n-1\}$ we write $U_{n,m}$ and $E_{n,k}$. The two families that we use are $H=(H_s)$ and $P^{ij}=(P^{ij}_s)$.
+
+\begin{lemma}[\lean{avgOp_update}]\label{lem:slope}
+Let $i\ne j$, $u\in\{i,j\}$, $s\in A$ and $A'=A\setminus\{s\}$, and let $f\colon\R^N\to\R$. Then $E_{A,k}(P^{ij})f(0)$ is affine in $x_{s,u}$, and its slope is
+\[
+N\bigl(G(e_u/N)-G(0)\bigr)+\tfrac13\bigl(G_1(3e_u)-G_1(0)\bigr),\qquad G=E_{A',k-1}(P^{ij})f,\quad G_1=U_{A',k}(P^{ij})f.
+\]
+The slope does not depend on $x_s$. If $f$ is differentiable, then for some $0<t<1/N$ and $0<t'<3$ the slope is
+\[
+E_{A',k-1}(P^{ij})(\partial_uf)(te_u)+U_{A',k}(P^{ij})(\partial_uf)(t'e_u).
+\]
+\end{lemma}
+\begin{proof}
+Use \eqref{eq:rec1} with $A'$ in place of $A$, and the coefficients of $x_u$ in $L_x$ and $P^{ij}_x$. The second formula is the mean value theorem.
+\end{proof}
+
+The functions $E_{n,k}(P^{ij})f(0)$ and $E_{n,k}(H)f(0)$ are Borel measurable in the losses if $f$ is continuous, since they are finite sums of polynomials in the losses times values of $f$ at points that depend on the losses in an affine way.
+
+\subsection{Estimates for one round}
+We apply the expansion to products of two or of three weights. Let $p\in\{2,3\}$, and let $\chi_2=18$ and $\chi_3=41$.
+
+\begin{definition}\label{def:tame}
+Let $\eta\ge0$. A function $F\colon\R^N\to[0,\infty)$ is a \emph{majorant} for $(\eta,p)$ if for all $z\in\R^N$
+\begin{enumerate}
+\item $F(z+v)\le e^{3p\eta}F(z)$ for all $v\in[0,3]^N$;
+\item $F(z)\le e^{p\eta}F(z+v)$ for all $v\in[0,1]^N$;
+\item $BF(z)\le e^{\chi_p\eta^2}F(z+x)$ for every average $B$ with mean $x$.
+\end{enumerate}
+Let $a,C\ge0$. A smooth function $g$ on $\R^N$ is \emph{$(a,C)$-dominated by $F$} if for all $l\ge0$ all derivatives of order $l$ of $g$, in directions $v_1,\dots,v_l\in[-1,1]^N$, have absolute value at most
+\begin{equation}\label{eq:dom}
+C\,a^l\,\frac{(l+p-1)!}{(p-1)!}\,F .
+\end{equation}
+\end{definition}
+
+\begin{lemma}[\lean{maj_mq}, \lean{dom_mq}, \lean{IsAvg.act_pr_le}, \lean{IsAvg.le_act_pr}, \lean{good_pr}]\label{lem:products}
+Let $F$ be a product of at most $p$ weights $q_i^{\eta'}$ with rates $\eta'\in[0,\eta]$, or a sum of such products with nonnegative coefficients. Then $F$ is a majorant for $(\eta,p)$, and $F$ is $(2\eta,1)$-dominated by itself. If moreover $p=2$ and all factors have the rate $\eta$, and there are exactly two in each product, then
+\begin{equation}\label{eq:below}
+BF(z)\ge e^{-18\eta^2}F(z+x)
+\end{equation}
+for every average $B$ with mean $x$.
+\end{lemma}
+\begin{proof}
+It suffices to consider one product. For $v\in[0,\delta]^N$ and $\eta'\le\eta$ we have $e^{-\eta\delta}q_i^{\eta'}(z)\le q_i^{\eta'}(z+v)\le e^{\eta\delta}q_i^{\eta'}(z)$. This gives (i) and (ii).
+
+For (iii) let $Q=q^{\eta'}(z+x)$. By Jensen's inequality, for every $y\in\R^N$,
+\[
+\frac{q_i^{\eta'}(z+y)}{Q_i}=\frac{e^{-\eta'(y_i-x_i)}}{\sum_uQ_ue^{-\eta'(y_u-x_u)}}\le\exp\Bigl(\eta'\Bigl(\sum_uQ_u(y_u-x_u)-(y_i-x_i)\Bigr)\Bigr).
+\]
+Let $B$ be given by the random vector $Y$. The product of at most $p$ such bounds, at $y=Y$, is the exponential of a random variable with mean zero and values in an interval of length at most $6p\eta$. Hoeffding's lemma bounds its expectation by $e^{(6p\eta)^2/8}=e^{9p^2\eta^2/2}$, and $9p^2/2\le\chi_p$.
+
+For the derivatives let $P=\prod_{a=1}^rq_{i_a}^{\eta_a}$ be a product of $r$ weights with rates $\eta_a\in[0,\eta]$. For $v\in[-1,1]^N$ we have
+\[
+\partial_vP=\sum_{a=1}^r\sum_u\eta_a(v_u-v_{i_a})\,q_u^{\eta_a}P .
+\]
+So $\partial_vP$ is a linear combination of products of $r+1$ weights, with coefficients of absolute value at most $2\eta$. We show by induction on $l$, for all $r$ at the same time, that all derivatives of order $l$ of $P$ are at most $(2\eta)^lr(r+1)\cdots(r+l-1)P$ in absolute value. For $l\ge1$ we apply the induction hypothesis to the $l-1$ remaining derivatives of each product $q_u^{\eta_a}P$. In the sum of the bounds over $u$ we use $\sum_uq_u^{\eta_a}P=P$, and the sum over $a$ gives the factor $r$. For $r\le p$ the bound is at most \eqref{eq:dom} with $a=2\eta$ and $C=1$.
+
+Finally let $F=q_i^\eta q_j^\eta$, $Q=q^\eta(z+x)$ and let $R=Q_iQ_j/F(z+Y)$. The random variable $R$ is an average, with weights $Q_uQ_{u'}$, of exponentials of centred variables in intervals of length $12\eta$. So $\E R\le e^{18\eta^2}$ and $\E(1/R)\ge1/\E R$.
+\end{proof}
+
+\begin{lemma}[\lean{mark_val}, \lean{marks_good}]\label{lem:mark}
+Let $F$ be a majorant for $(\eta,p)$ and let $g$ be $(a,C)$-dominated by $F$. Let $B_1,\dots,B_m$ be averages with means $x_1,\dots,x_m\in[0,1]^N$. Then
+\[
+\Abs{\prod_{s=1}^m(L_{x_s}-B_s)\,g(z)}\le(12e^{3p\eta}a^2)^m\,\frac{(2m+p-1)!}{(p-1)!}\,C\,F(z).
+\]
+\end{lemma}
+\begin{proof}
+For $m=0$ this is \eqref{eq:dom} with $l=0$. Now let $m=1$, and let $c$ be such that $cF$ bounds the second derivatives of $g$ in directions in $[-1,1]^N$. For $v\in[0,1]^N$ and $0<h\le3$, Taylor's formula and (i) of Definition~\ref{def:tame} give
+\[
+\abs{g(z+hv)-g(z)-h\,\partial_vg(z)}\le h^2e^{3p\eta}cF(z).
+\]
+Let $B=B_1$ be given by the random vector $Y$. Since $\E Y=x_1$, the number $(L_{x_1}-B)g(z)$ is the expectation of
+\[
+g(z)+\sum_uY_uN\bigl(g(z+e_u/N)-g(z)\bigr)-g(z+Y).
+\]
+We compare both parts with $g(z)+\partial_Yg(z)$. The first differs from it by at most $\sum_u3N\cdot N^{-2}e^{3p\eta}cF(z)=3e^{3p\eta}cF(z)$. The second is the case $h=3$, $v=Y/3$ and differs by at most $9e^{3p\eta}cF(z)$. The total is $12e^{3p\eta}cF(z)$. Operators commute with derivatives, so the same bound holds for all derivatives of $(L_{x_1}-B)g$, with derivatives of $g$ of two more orders. The general case follows by induction on $m$.
+\end{proof}
+
+The step $1/N$ in the definition of $L_x$ makes the first error in this proof independent of $N$.
+
+\subsection{Estimates for many rounds}
+Let $k\ge0$. We call $(\eta,p,a,\sigma)$ \emph{admissible} for $T$ and $k$ if $\eta,a\ge0$ and
+\begin{equation}\label{eq:adm}
+72(p-1)\,e^{4p\eta}\,a^2\,T(k+1)\le\sigma\le\tfrac1{50},\qquad e^{\chi_p\eta^2T}\le1.01 .
+\end{equation}
+
+\begin{lemma}\label{lem:many}
+Let $(\eta,p,a,\sigma)$ be admissible for $T$ and $k$, let $F$ be a majorant for $(\eta,p)$ and let $g$ be $(a,C)$-dominated by $F$. Let $A$ be a set of at most $T$ rounds with vectors $x_s\in[0,1]^N$, and let $X=\sum_{s\in A}x_s$. All families of averages below have the means $x_s$. Then for all $z$ the following holds.
+\begin{enumerate}
+\item If $m\le k+1$ then $\abs{U_{A,m}(B)g(z)}\le1.01\,C\sigma^mF(z+X)$ \textup{(\lean{Dom.act_U_le})}.
+\item If $B'$ is an average with mean $y\in[0,1]^N$, then \textup{(\lean{Dom.act_mark_U_le})}
+\[
+T\,\abs{(L_y-B')U_{A,k}(B)g(z)}\le1.01\,C(k+1)\sigma^{k+1}F(z+X+y).
+\]
+\item For two families $B$ and $B'$ we have \textup{(\lean{Dom.act_E_sub_le})}
+\[
+\abs{E_{A,k}(B)g(z)-E_{A,k}(B')g(z)}\le2.02\,C(k+1)\sigma^{k+1}F(z+X).
+\]
+\item If $0\le k'\le k$ then $\abs{E_{A,k'}(B)g(z)-g(z+X)}\le4\sigma CF(z+X)$ \textup{(\lean{Dom.act_E_le})}.
+\item If $p=2$ and $F$ satisfies \eqref{eq:below} and is $(a,1)$-dominated by itself, then for $0\le k'\le k+1$ \textup{(\lean{act_E_mem})}
+\[
+0.96\,F(z+X)\le E_{A,k'}(B)F(z)\le1.04\,F(z+X).
+\]
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+(i) Consider one term of $U_{A,m}$, with marked rounds $S$. By Lemma~\ref{lem:mark} the product of the marks gives a function that is at most $(12e^{3p\eta}a^2)^m\frac{(2m+p-1)!}{(p-1)!}CF$. Apply the averages of the other rounds. By (iii) of Definition~\ref{def:tame} and \eqref{eq:adm} they move the argument by $\sum_{s\in A\setminus S}x_s$ at a total cost of a factor $1.01$. By (ii) we can add the $x_s$ with $s\in S$ to the argument at the cost of a factor $e^{pm\eta}$. So the term is at most $1.01\,\gamma_m\,CF(z+X)$ with
+\begin{equation}\label{eq:cost}
+\gamma_m=(12e^{4p\eta}a^2)^m\,\frac{(2m+p-1)!}{(p-1)!} .
+\end{equation}
+There are at most $\binom Tm$ terms, and $\binom Tm=0$ for $m>T$. For $m\le k$ with $m<T$ the number $\binom Tm\frac{(2m+p-1)!}{(p-1)!}$ grows from $m$ to $m+1$ by a factor
+\[
+\frac{(T-m)(2m+p)(2m+p+1)}{m+1}\le6(p-1)T(m+1)\le6(p-1)T(k+1).
+\]
+So $\binom Tm\gamma_m\le\bigl(72(p-1)e^{4p\eta}a^2T(k+1)\bigr)^m\le\sigma^m$ for $m\le k+1$.
+
+(ii) Now each term has $k+1$ marks, and there are at most $\binom Tk$ terms. Since $(2k+p)(2k+p+1)\le6(p-1)(k+1)^2$, the same estimate gives $T\binom Tk\gamma_{k+1}\le(k+1)\sigma^{k+1}$.
+
+(iii) Replace $B_s$ by $B'_s$ in one round after the other. By \eqref{eq:rec1}, the replacement in round $s$ changes $E_{A,k}$ by
+\[
+(B'_s-B_s)U_{A\setminus\{s\},k}=(L_s-B_s)U_{A\setminus\{s\},k}-(L_s-B'_s)U_{A\setminus\{s\},k},
+\]
+where in $U_{A\setminus\{s\},k}$ some of the averages have been replaced and some have not. By (ii) both parts are at most $\frac1T1.01\,C(k+1)\sigma^{k+1}F(z+X)$. There are at most $T$ replacements.
+
+(iv) We have $U_{A,0}(H)g(z)=g(z+X)$, and by (i) the other terms of $E_{A,k'}(H)$ add up to at most $1.01\cdot\frac{50}{49}\,\sigma CF(z+X)$. By (iii) for $k'$, replacing $H$ by $B$ costs at most $2.02\,\sigma CF(z+X)$, since $(k'+1)\sigma^{k'}\le1$.
+
+(v) By \eqref{eq:below} and (iii) of Definition~\ref{def:tame}, $U_{A,0}(B)F(z)$ is between $0.99\,F(z+X)$ and $1.01\,F(z+X)$. By (i) the other terms add up to at most $\frac{1.01}{49}F(z+X)$.
+\end{proof}
+
+In Lean the cases $p=2$ and $p=3$ are treated separately. Lemma~\ref{lem:mark} is formalized in general. For $p=3$, parts (i) to (iv) of Lemma~\ref{lem:many} are formalized for general majorants and dominated functions, in (ii) together with \lean{Tiny.mul_choose_cost}. For $p=2$, parts (i), (ii), (iii) and (v) are formalized only for sums of products of two weights with the same rate $0<\eta\le1/100$, with $a=2\eta$ and $\sigma=1/50$ (\lean{abs_act_U_le}, \lean{abs_act_mark_U_le} with \lean{Small.mul_choose_cost}, \lean{abs_act_E_sub_le}, \lean{act_E_mem}). This is all that we use. The names in Lemma~\ref{lem:many} refer to $p=3$, except in (v).
+
+\subsection{The comparison weights}
+Let $\eta>0$, and let
+\begin{equation}\label{eq:w}
+w^\eta_{j,n}=E_{n,k}(H)\,q_j^\eta\,(0).
+\end{equation}
+If $n>k$, these numbers are in general not affine in the losses in the way that Proposition~\ref{prop:rule} needs, since $H_x$ is not affine in $x$. We use them only for comparison.
+
+\begin{lemma}[\lean{sum_wH}, \lean{wH_nonneg}, \lean{sum_wH_loss_le}]\label{lem:comparison}
+Let $0<\eta\le1/100$, and let $(\eta,2,2\eta,\frac1{50})$ be admissible for $T$ and $k$. For $n\le T$ we have $w^\eta_{j,n}\ge0$ and $\sum_jw^\eta_{j,n}=1$, and for every expert $j$
+\[
+\sum_{n<T}w^\eta_{\cdot,n}\cdot x_n\le X_{T,j}+\frac{\log N}\eta+\frac1{98\eta}+3\eta T+\frac{(k+1)50^{-(k+1)}}{2\eta}.
+\]
+\end{lemma}
+\begin{proof}
+Since $\sum_jq_j^\eta=1$, each $q_i^\eta=\sum_jq_i^\eta q_j^\eta$ is a sum of products of two weights, and Lemma~\ref{lem:many}(v) gives $w^\eta_{j,n}\ge0$. The operators $L_s-H_s$ map constants to $0$, and so $\sum_jw_{j,n}^\eta=E_{n,k}(H)1=1$.
+
+Let $V_n=E_{n,k}(H)\Phi_\eta(0)$. Then $V_0=\Phi_\eta(0)=0$. By \eqref{eq:rec2},
+\begin{equation}\label{eq:V}
+V_{n+1}-V_n=\sum_jx_{n,j}\,N\bigl(G(e_j/N)-G(0)\bigr)-(L_n-H_n)U_{n,k}(H)\Phi_\eta(0),\qquad G=E_{n,k}(H)\Phi_\eta .
+\end{equation}
+
+For the first term, the mean value theorem gives $N(G(e_j/N)-G(0))=E_{n,k}(H)q^\eta_j(te_j)$ for some $0<t<1/N$. We compare this with the value $w^\eta_{j,n}$ at $t=0$. By \eqref{eq:dq} the function $-\partial_jq_j^\eta$ is $\eta$ times a sum of products of two weights, and it is at most $\eta q_j^\eta$. So by Lemma~\ref{lem:many}(v) the derivative of $E_{n,k}(H)q_j^\eta$ along $e_j$, at a point $ue_j$ with $0\le u\le1$, is at least $-1.04\,\eta q_j^\eta(X_n+ue_j)\ge-2\eta e^{3\eta}q_j^\eta(X_n)$. Hence the quotient is at least $w_{j,n}^\eta-2\eta e^{3\eta}q_j^\eta(X_n)$. Since $x_{n,j}\le1$, $\sum_jq_j^\eta=1$ and $2e^{3\eta}\le3$, this step costs at most $3\eta$ in total.
+
+For the other term we need bounds for marks applied to $\Phi_\eta$. This function is not bounded, but its first derivative in a direction $v$ is $\sum_uv_uq_u^\eta$. By the computation in Lemma~\ref{lem:products}, for $l\ge1$ its derivatives of order $l$ in directions in $[-1,1]^N$ are at most $(2\eta)^{l-1}(l-1)!$. The proof of Lemma~\ref{lem:mark}, with the constant $1$ as majorant, shows that a product of $m\ge1$ marks applied to $\Phi_\eta$ is at most
+\[
+12^m(2\eta)^{2m-1}(2m-1)!\le\frac{\gamma_m}{2\eta}
+\]
+in absolute value, with $\gamma_m$ as in \eqref{eq:cost} for $p=2$ and $a=2\eta$. The operators $H_s$ only translate. So, as in Lemma~\ref{lem:many}, the last term in \eqref{eq:V} is at most $\frac1{2\eta}\binom nk\gamma_{k+1}\le\frac1{2\eta T}(k+1)50^{-(k+1)}$, and
+\[
+\abs{U_{n,m}(H)\Phi_\eta(0)}\le\frac{50^{-m}}{2\eta}\quad(1\le m\le k).
+\]
+
+Adding \eqref{eq:V} over all rounds we get
+\[
+\sum_{n<T}w^\eta_{\cdot,n}\cdot x_n\le V_T+3\eta T+\frac{(k+1)50^{-(k+1)}}{2\eta},\qquad V_T\le\Phi_\eta(X_T)+\frac1{2\eta}\sum_{m\ge1}50^{-m}=\Phi_\eta(X_T)+\frac1{98\eta}.
+\]
+Now use \eqref{eq:pot}.
+\end{proof}
+
+\section{The explicit bound}\label{sec:short}
+
+In this section we prove Theorem~\ref{thm:explicit}. Fix $N\ge2$ and $T\ge1$, and let
+\begin{equation}\label{eq:parB}
+k=\lceil\log(2T)\rceil,\qquad r=\sqrt{T(k+1)},\qquad\eta=\frac1{126\,r},\qquad\eps=2.02\,(k+1)50^{-(k+1)} .
+\end{equation}
+Then $k\ge1$, $\eta\le\frac1{126}$ and $288\,e^{8\eta}\eta^2T(k+1)\le288\cdot1.1/126^2\le\frac1{50}$. Moreover $18\eta^2T\le18/(2\cdot126^2)$, and so $e^{18\eta^2T}\le1.01$. So $(\eta,2,2\eta,\frac1{50})$ is admissible for $T$ and $k$ (\lean{small_params}). We write $q_i$ for $q_i^\eta$ and $w_{i,n}$ for $w_{i,n}^\eta$.
+
+\subsection*{The mechanism}
+Fix one expert $a$, the \emph{reserve}. After $n$ rounds with losses $x_0,\dots,x_{n-1}$ let
+\[
+\tilde w_i=E_{n,k}(P^{ia})\,q_i\,(0),\qquad p_i=\frac{\tilde w_i}{1+\eps}\quad(i\ne a),\qquad p_a=1-\sum_{i\ne a}p_i .
+\]
+
+\begin{proposition}[\lean{correctedPartial}, \lean{Partial.rule}]\label{prop:ruleB}
+These functions form a rule. Hence the mechanism is honest.
+\end{proposition}
+\begin{proof}
+As we saw after Lemma~\ref{lem:slope}, the functions are measurable. Lemma~\ref{lem:many}(v) gives $\tilde w_i\ge0$. By Lemma~\ref{lem:many}(iii),
+\begin{equation}\label{eq:ww}
+\abs{\tilde w_i-w_{i,n}}\le\eps\,q_i(X_n).
+\end{equation}
+Since $\sum_iw_{i,n}=\sum_iq_i(X_n)=1$, we get $\sum_{i\ne a}\tilde w_i\le1+\eps$, and $p_a\ge0$.
+
+Let $i\ne a$, $u\in\{i,a\}$, $s<n$ and $A'=\{0,\dots,n-1\}\setminus\{s\}$. By Lemma~\ref{lem:slope}, $\tilde w_i$ is affine in $x_{s,u}$, and its slope is
+\[
+E_{A',k-1}(P^{ia})(\partial_uq_i)(te_u)+U_{A',k}(P^{ia})(\partial_uq_i)(t'e_u),\qquad0<t<\tfrac1N,\quad0<t'<3,
+\]
+and does not depend on $x_s$. By \eqref{eq:dq}, $\partial_uq_i=\pm\eta F$ where $F$ is a nonempty sum of products of two weights, with the sign $+$ for $u=a$ and $-$ for $u=i$. Let $X'=\sum_{v\in A'}x_v$. By Lemma~\ref{lem:many}(i) and~(v) and Definition~\ref{def:tame},
+\begin{align*}
+E_{A',k-1}(P^{ia})F(te_u)+U_{A',k}(P^{ia})F(t'e_u)&\ge0.96\,F(X'+te_u)-\frac{1.01}{50}F(X'+t'e_u)\\
+&\ge\Bigl(\frac{0.96}{1.1}-\frac{1.01\cdot1.1}{50}\Bigr)F(X')>0
+\end{align*}
+(\lean{slope_sign}). So $p_i$ has a negative slope in $x_{s,i}$ and a positive slope in $x_{s,a}$. The slope of $p_a$ in $x_{s,a}$ is minus the sum of the slopes of the $p_i$ with $i\ne a$ in $x_{s,a}$. There is at least one such $i$, so this slope is negative, and it does not depend on $x_s$.
+\end{proof}
+
+\subsection*{The regret}
+Let $x_0,\dots,x_{T-1}\in[0,1]^N$, and let $p^n$ be the probabilities after $n$ rounds. Since $\sum_j(p^n_j-w_{j,n})=0$, we have
+\[
+p^n\cdot x_n-w_{\cdot,n}\cdot x_n=\sum_{j\ne a}(p_j^n-w_{j,n})(x_{n,j}-x_{n,a})\le\sum_{j\ne a}\eps\bigl(q_j(X_n)+w_{j,n}\bigr)\le2\eps,
+\]
+where the first inequality follows from \eqref{eq:ww} and $p_j^n-w_{j,n}=(\tilde w_j-w_{j,n}-\eps w_{j,n})/(1+\eps)$ for $j\ne a$ (\lean{rule_loss_le}). With Lemma~\ref{lem:comparison} the regret is at most (\lean{corrected_regret_le})
+\[
+\frac{\log N}\eta+\frac1{98\eta}+3\eta T+\frac{(k+1)50^{-(k+1)}}{2\eta}+2\eps T .
+\]
+We have $2T\le e^k\le3^k$ and $k+1\le2^k$, and therefore $T(k+1)50^{-(k+1)}\le\frac1{100}\bigl(\frac6{50}\bigr)^k\le\frac1{800}$ (\lean{small_tail}). So the five terms are at most
+\[
+126\,r\log N,\qquad\frac{126}{98}\,r,\qquad\frac3{126}\,r,\qquad\frac{63}{800}\,r,\qquad\frac1{100} .
+\]
+Since $r\ge1$ and $\log N\ge\log2$, their sum is at most $126\,r\log N+1.4\,r\le150\,r\log N$. Finally $k+1\le\log(2T)+2\le4\log(2T)$, and so $r\le2\sqrt{T\log(2T)}$. This proves Theorem~\ref{thm:explicit}.
+
+\section{\texorpdfstring{Regret at most $C\sqrt T(\log N)^{3/2}$}{Regret at most C sqrt(T) (log N)\textasciicircum(3/2)}}\label{sec:long}
+
+In this section we prove Theorem~\ref{thm:main}(i). The mechanism has two parts. The \emph{base rule} (Section~\ref{sub:base}) is made of truncated expansions as in Section~\ref{sec:short}, but its probabilities add up to $1$ without a reserve, and it uses several rates. We compare it with a mixture of the weights $w^\eta$. The difference of the losses in round $n$ is, up to a small remainder, a sum of multiples of terms $e_{ij,n}(X_n)(x_{n,i}-x_{n,j})$ with a small function $e_{ij,n}$, the \emph{error field}. The second part consists of \emph{extra transfers} between pairs of experts. They are bets on the next step of a walk. Sections~\ref{sub:walks}--\ref{sub:gain} show what they earn, Sections~\ref{sub:field}--\ref{sub:waves} bound the cost of the error field in the same terms, and Section~\ref{sub:mech} puts the parts together.
+
+The parameters are chosen at the end. Throughout, $T\ge1$, $N\ge2$, and $x_0,\dots,x_{T-1}\in[0,1]^N$ are the losses.
+
+\subsection{The base rule}\label{sub:base}
+The average $P^{ij}$ depends on the pair of experts. To get probabilities with sum $1$, we build them from differences that are antisymmetric in the two experts. This leads to differences of weights at two rates, and it is convenient if each rate is half of the previous one. The weights with smaller rates also leave room for the extra transfers of the later sections, since the bounds for the transfers contain the same weights.
+
+All sums over $i\ne j$ are over ordered pairs. Let $k\ge1$. The rates are
+\[
+\eta_\nu=2^{-\nu}\eta_0\quad(0\le\nu\le T),\qquad\eta_{T+1}=0,
+\]
+with some $\eta_0>0$. We call $\nu$ the \emph{level}. Let
+\[
+\beta_\nu=\tfrac34\,4^{-\nu},\qquad c_\nu=\beta_0+\dots+\beta_\nu=1-4^{-\nu-1},\qquad\sigma_\nu=\frac1{1000\cdot4^\nu}.
+\]
+In this subsection we assume
+\begin{equation}\label{eq:lev}
+\eta_0\le\tfrac1{100},\qquad(\eta_\nu,3,2\eta_\nu,\sigma_\nu)\text{ and }(\eta_\nu,2,2\eta_\nu,\tfrac1{50})\text{ are admissible for $T$ and $k$, for all }\nu\le T .
+\end{equation}
+
+For $i\ne j$ and $\nu\le T$ let
+\[
+F^\nu_{ij}=q_i^{\eta_\nu}q_j^{\eta_{\nu+1}}-q_i^{\eta_{\nu+1}}q_j^{\eta_\nu}.
+\]
+Then $F^\nu_{ij}=-F^\nu_{ji}$ and
+\begin{equation}\label{eq:sumF}
+\sum_{j\ne i}F^\nu_{ij}=q_i^{\eta_\nu}-q_i^{\eta_{\nu+1}} .
+\end{equation}
+The \emph{base rule} has the following probabilities $\bar p_i=\bar p_i^n$ after $n$ rounds. We omit $n$ if it is fixed.
+\begin{equation}\label{eq:base}
+\bar p_i=\frac1N+\sum_{\nu=0}^Tc_\nu\sum_{j\ne i}E_{n,k}(P^{ij})F_{ij}^\nu(0).
+\end{equation}
+The operators $E_{n,k}(P^{ij})$ are symmetric in $i,j$. So the double sum over $i\ne j$ cancels, and $\sum_i\bar p_i=1$ (\lean{sum_base}).
+
+The coefficients $c_\nu$ come from a summation by parts. For all numbers $Q_0,\dots,Q_{T+1}$ we have
+\begin{equation}\label{eq:parts}
+\sum_{\nu=0}^Tc_\nu(Q_\nu-Q_{\nu+1})+Q_{T+1}=\sum_{\nu=0}^T\beta_\nu Q_\nu+4^{-(T+1)}Q_{T+1},
+\end{equation}
+since $c_0=\beta_0$, $c_\nu-c_{\nu-1}=\beta_\nu$ for $\nu\ge1$, and $1-c_T=4^{-(T+1)}$. By \eqref{eq:sumF} with $Q_\nu=q_i^{\eta_\nu}$ and $Q_{T+1}=\frac1N$, if we replace the operators in \eqref{eq:base} by the translation by $X_n$ then we get the mixture $\sum_\nu\beta_\nu q_i^{\eta_\nu}(X_n)+4^{-(T+1)}/N$. The next lemma says that the base rule is close to this mixture.
+
+\begin{lemma}[\lean{le_base}, \lean{base_update}, \lean{bslope_congr}, \lean{bslope_le}]\label{lem:base}
+Assume \eqref{eq:lev}. Then for all $i$ and all $n$ with $0\le n\le T$ the following holds.
+\begin{enumerate}
+\item $\bar p_i\ge\frac12\sum_{\nu\le T}\beta_\nu q_i^{\eta_\nu}(X_n)$.
+\item For every $s<n$ the number $\bar p_i$ is affine in $x_{s,i}$. Its slope does not depend on $x_s$ and is at most
+\[
+-\frac14\sum_{\nu\le T}\beta_\nu\,a_{i,\nu}(X_n-x_s),\qquad a_{i,\nu}=\eta_\nu\,q_i^{\eta_\nu}\bigl(1-q_i^{\eta_\nu}\bigr).
+\]
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+For nonnegative $Q_\nu$ we have
+\begin{equation}\label{eq:absorb}
+\sum_{\nu\le T}\sigma_\nu(Q_\nu+Q_{\nu+1})\le\frac1{100}\Bigl(\sum_{\nu\le T}\beta_\nu Q_\nu+4^{-(T+1)}Q_{T+1}\Bigr),
+\end{equation}
+by comparing coefficients.
+
+(i) By Lemma~\ref{lem:many}(iv), each $E_{n,k}(P^{ij})F_{ij}^\nu(0)$ differs from $F^\nu_{ij}(X_n)$ by at most $4\sigma_\nu(q_i^{\eta_\nu}q_j^{\eta_{\nu+1}}+q_i^{\eta_{\nu+1}}q_j^{\eta_\nu})(X_n)$. The sum of these bounds over $j\ne i$ is at most $4\sigma_\nu(Q_\nu+Q_{\nu+1})$ for the numbers $Q_\nu=q_i^{\eta_\nu}(X_n)$. Now use $c_\nu\le1$, \eqref{eq:parts} and \eqref{eq:absorb}.
+
+(ii) Let $A'=\{0,\dots,n-1\}\setminus\{s\}$ and $X'=X_n-x_s$. By \eqref{eq:dq}, the derivative $\partial_iF_{ij}^\nu$ is a linear combination of products of three weights with rates in $[0,\eta_\nu]$. If we replace each coefficient by its absolute value, we get a function $G_{ij}^\nu\ge0$ with
+\[
+\sum_{j\ne i}\partial_iF_{ij}^\nu=-(a_{i,\nu}-a_{i,\nu+1}),\qquad\sum_{j\ne i}G_{ij}^\nu=a_{i,\nu}+a_{i,\nu+1}.
+\]
+The first identity follows from \eqref{eq:sumF}. For the second, with $\eta=\eta_\nu$ and $\eta'=\eta_{\nu+1}$,
+\[
+G_{ij}^\nu=\bigl(\eta(1-q_i^\eta)+\eta'q_i^{\eta'}\bigr)q_i^\eta q_j^{\eta'}+\bigl(\eta'(1-q_i^{\eta'})+\eta q_i^\eta\bigr)q_i^{\eta'}q_j^\eta .
+\]
+
+Lemma~\ref{lem:slope} gives the slope of each term of \eqref{eq:base}. By \eqref{eq:rec1} it is a sum of a part with $E_{A',k-1}$ and a part with $U_{A',k}$. We apply the mean value theorem to the sum over $j$ and $\nu$ of the first parts, and get for some $0<t<1/N$ the number
+\[
+\sum_{\nu\le T}c_\nu\sum_{j\ne i}E_{A',k-1}(P^{ij})\,\partial_iF_{ij}^\nu\,(te_i).
+\]
+Let $Y=X'+te_i$. By Lemma~\ref{lem:many}(iv), \eqref{eq:parts} and \eqref{eq:absorb}, now with $Q_\nu=a_{i,\nu}(Y)$ and $Q_{T+1}=0$, this is at most $-(1-0.04)\sum_\nu\beta_\nu a_{i,\nu}(Y)$. For the second parts we use the mean value theorem in each term, and Lemma~\ref{lem:many}(i). They are at most
+\[
+1.01\sum_{\nu\le T}\sigma_\nu\sum_{j\ne i}\sup_{0<t'<3}G_{ij}^\nu(X'+t'e_i)\le1.01\cdot1.21\cdot\frac1{100}\sum_{\nu\le T}\beta_\nu a_{i,\nu}(Y)
+\]
+in absolute value, since by Definition~\ref{def:tame} the function $G_{ij}^\nu$ grows by a factor of at most $1.1$ from $X'$ to $X'+t'e_i$ and from $Y$ to $X'$. So the slope is at most $-0.9\sum_\nu\beta_\nu a_{i,\nu}(Y)$, and $a_{i,\nu}(Y)\ge\frac1{1.1}a_{i,\nu}(X')$. The terms in Lemma~\ref{lem:slope} do not depend on $x_s$.
+\end{proof}
+
+Next we compare the base rule with the weights of Lemma~\ref{lem:comparison}. For $\nu<T$ we write
+\[
+\theta_\nu=\eta_{\nu+1},\qquad\text{so that}\qquad F_{ij}^\nu=q_i^{2\theta_\nu}q_j^{\theta_\nu}-q_i^{\theta_\nu}q_j^{2\theta_\nu},
+\]
+and we define the \emph{error field}
+\begin{equation}\label{eq:field}
+e_{ij,n}^\nu(z)=\bigl(E_{n,k}(P^{ij})-E_{n,k}(H)\bigr)F_{ij}^\nu\,(z-X_n)\qquad(z\in\R^N).
+\end{equation}
+
+\begin{lemma}[\lean{base_regret_le}]\label{lem:basereg}
+Assume \eqref{eq:lev}. For every expert $j_0$, the probabilities $\bar p^n$ of the base rule after $n$ rounds satisfy
+\[
+\sum_{n<T}\bar p^n\cdot x_n\le X_{T,j_0}+2+\sum_{\nu\le T}\beta_\nu\Bigl(\frac{\log N+1}{\eta_\nu}+3\eta_\nu T\Bigr)+\sum_{\nu<T}\frac{c_\nu}2\sum_{i\ne j}\sum_{n<T}e_{ij,n}^\nu(X_n)(x_{n,i}-x_{n,j}).
+\]
+\end{lemma}
+\begin{proof}
+We write $E_{n,k}(P^{ij})=E_{n,k}(H)+(E_{n,k}(P^{ij})-E_{n,k}(H))$ in \eqref{eq:base}. For the part with $E_{n,k}(H)$ we can sum over $j$ and use \eqref{eq:sumF} and \eqref{eq:parts}. Since $E_{n,k}(H)$ maps constants to themselves, this gives (\lean{base_eq})
+\[
+\bar p_i=\sum_{\nu\le T}\beta_\nu w^{\eta_\nu}_{i,n}+\frac{4^{-(T+1)}}N+\sum_{\nu\le T}c_\nu\sum_{j\ne i}\bigl(E_{n,k}(P^{ij})-E_{n,k}(H)\bigr)F_{ij}^\nu(0).
+\]
+Multiply by $x_{n,i}$ and sum over $i$ and $n$. By Lemma~\ref{lem:comparison} the first part is at most
+\[
+\sum_{\nu\le T}\beta_\nu\Bigl(X_{T,j_0}+\frac{\log N}{\eta_\nu}+\frac1{98\eta_\nu}+3\eta_\nu T+\frac{(k+1)50^{-(k+1)}}{2\eta_\nu}\Bigr),
+\]
+and $\sum_\nu\beta_\nu\le1$, $X_{T,j_0}\ge0$ and $(k+1)50^{-(k+1)}\le\frac1{50}$. The second part is at most $T4^{-(T+1)}\le1$.
+
+In the third part, the terms with $\nu=T$ are at most $2.02(k+1)\sigma_T^{k+1}\le2.02\,\sigma_T$ times a sum of two products, by Lemma~\ref{lem:many}(iii). So they contribute at most $5\sigma_T$ in each round (\lean{last_level_le}), and at most $5\sigma_TT\le1$ in total. For $\nu<T$ the number in the sum is $e_{ij,n}^\nu(X_n)$. It is antisymmetric in $i$ and $j$, and so $\sum_i\sum_{j\ne i}e_{ij,n}^\nu(X_n)x_{n,i}=\frac12\sum_{i\ne j}e_{ij,n}^\nu(X_n)(x_{n,i}-x_{n,j})$.
+\end{proof}
+
+By Lemma~\ref{lem:many}(iii), a fixed level $\nu$ contributes at most $2.02\,T(k+1)\sigma_\nu^{k+1}$ to the last sum. For the bound that we want, this is not enough, since it grows linearly in $T$. In the rest of the section we compare the contribution with the lengths of certain paths.
+
+\subsection{Walks with a leash}\label{sub:walks}
+For $R>0$ let $\Pi_R$ be the projection of $\C$ to the closed disk of radius $R$ around $0$, that is, $\Pi_R(u)=\min(1,R/\abs u)\,u$ for $u\ne0$ and $\Pi_R(0)=0$. Let $y=(y_0,y_1,\dots)$ be a sequence in $\R^N$, let $\xi\in\R^N$ and let $i,j$ be experts. We define $S_n=S^{R,\xi}_{ij,n}(y)\in\C$ and $\ka_n=\ka^{R,\xi}_{ij,n}(y)\ge0$ by $S_0=0$ and
+\begin{equation}\label{eq:walk}
+u_n=S_n+(y_{n,i}-y_{n,j}),\qquad S_{n+1}=e^{-\ii\,\xi\cdot y_n}\,\Pi_R(u_n),\qquad\ka_n=\abs{u_n-\Pi_R(u_n)} .
+\end{equation}
+In Lean these are \lean{walk} and \lean{cut}.
+
+To see what this means, let $Y_n=\sum_{s<n}y_s$, and consider the path $W_n=\sum_{s<n}e^{\ii\xi\cdot Y_s}(y_{s,i}-y_{s,j})$ in the plane. A follower starts at $0$ and wants to stay within distance $R$ of $W_n$. If the path moves out of this range, then the follower moves in a straight line towards it, until the distance is $R$ again. Then $W_n$ minus the position of the follower is $e^{\ii\xi\cdot Y_n}S_n$, and $\ka_n$ is the length of the move of the follower in round $n$. For $\xi=0$ everything is real, and $W_n=Y_{n,i}-Y_{n,j}$. The factor $e^{-\ii\xi\cdot y_n}$ in \eqref{eq:walk} rotates the coordinates. In this way a change of one $y_s$ affects the later $S_n$ only through $S_{s+1}$.
+
+We use $\abs{S_n}\le R$, $\ka_n\le\abs{y_{n,i}-y_{n,j}}$, and that $\Pi_R$ commutes with rotations and does not increase distances. The last two facts imply that two sequences that agree from round $s$ on satisfy
+\begin{equation}\label{eq:stay}
+\abs{S_n(y')-S_n(y)}\le\abs{S_s(y')-S_s(y)}\qquad(n\ge s),
+\end{equation}
+for the same $R$, $\xi$, $i$ and $j$ (\lean{norm_walk_sub_le}). For real numbers or complex numbers $g_0,\dots,g_T$ let
+\[
+\operatorname{TV}(g)=\sum_{n<T}\abs{g_{n+1}-g_n}.
+\]
+
+\begin{lemma}\label{lem:walk}
+Let $R$, $\xi$, $i$, $j$ and $y$ be as above and let $d_n=y_{n,i}-y_{n,j}$.
+\begin{enumerate}
+\item $R\,\ka_n\le\operatorname{Re}(S_n)\,d_n-\frac12(\abs{S_{n+1}}^2-\abs{S_n}^2)+\frac12d_n^2$ \textup{(\lean{walk_gain})}.
+\item For all $u,w\in\C$ \textup{(\lean{two_clamp})}
+\[
+\abs{\Pi_R(u)-\Pi_{R/4}(w)}^2\le\abs{u-w}^2-R\,\abs{u-\Pi_R(u)}+3R\,\abs{w-\Pi_{R/4}(w)}.
+\]
+\item For all $g_0,\dots,g_T\in\C$ \textup{(\lean{norm_sum_steps_le})}
+\[
+\Abs{\sum_{n<T}g_n\,e^{\ii\xi\cdot Y_n}d_n}\le\sum_{n<T}\abs{g_n}\ka_n+R\bigl(\abs{g_T}+\operatorname{TV}(g)\bigr).
+\]
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+We use the inner product $\langle u,w\rangle=\operatorname{Re}(\bar uw)$ of the plane, and that the removed part points outwards, $\langle\Pi_R(u),u-\Pi_R(u)\rangle=R\,\abs{u-\Pi_R(u)}$.
+
+(i) We have $\abs{S_{n+1}}=\abs{\Pi_R(u_n)}$, and hence $\abs{u_n}^2=\abs{S_{n+1}}^2+2R\ka_n+\ka_n^2$. On the other hand $\abs{u_n}^2=\abs{S_n}^2+2\operatorname{Re}(S_n)d_n+d_n^2$.
+
+(ii) Let $v=\Pi_R(u)$ and $v'=\Pi_{R/4}(w)$. Then
+\[
+\abs{u-w}^2\ge\abs{v-v'}^2+2\langle v-v',u-v\rangle-2\langle v-v',w-v'\rangle .
+\]
+Since $\abs{v'}\le R/4$, the second term is at least $2(R-\frac R4)\abs{u-v}$. The third term is at least $-2R\abs{w-v'}+2\cdot\frac R4\abs{w-v'}\ge-3R\abs{w-v'}$.
+
+(iii) Let $Z_n=e^{\ii\xi\cdot Y_n}S_n$. Then $e^{\ii\xi\cdot Y_n}d_n=Z_{n+1}-Z_n+e^{\ii\xi\cdot Y_n}(u_n-\Pi_R(u_n))$. Sum by parts, with $Z_0=0$ and $\abs{Z_n}\le R$.
+\end{proof}
+
+Part (i) is the reason why a bet earns something. If we predict the next step $d_n$ by $\operatorname{Re}(S_n)/R$, then the sum of the predictions times the steps is at least the length of the path of the follower, up to boundary terms and $\frac1{2R}\sum d_n^2$. Part (ii) compares two followers. The cut for the radius $R$ is at most three times the cut for the radius $R/4$, plus $1/R$ times the decrease of a squared distance. Part (iii) bounds a sum along the path in terms of the moves of a follower.
+
+\subsection{Estimated losses}\label{sub:est}
+Our bets have to be affine in the losses of $i$ and $j$. So we compute them from estimates. For a pair $i\ne j$ let $\hx_s=\hx_s^{ij}$, for $0\le s<T$, be independent random vectors, where $\hx_s$ is the estimate \eqref{eq:est} of $x_s$ for the pair $i,j$. We write $\E$ for the expectation over them, and $\hX_n=\sum_{s<n}\hx_s$. For any function $f$ on $\R^N$ and $n\le T$ we have (\lean{Ev_cum})
+\begin{equation}\label{eq:Ecum}
+\E f(\hX_n)=\prod_{s<n}P_s^{ij}f(0).
+\end{equation}
+
+The following lemma compares a walk on the losses with a walk on the estimates. Both $\hx$ and $x$ are sequences in $\R^N$, with any values for $n\ge T$. A family of numbers $v_n=v_n(\hx)$ is \emph{predictable} if $v_n$ depends only on $\hx_0,\dots,\hx_{n-1}$. Let $\abs\xi_1=\sum_u\abs{\xi_u}$.
+
+\begin{lemma}[\lean{noise_step}, \lean{cut_compare}]\label{lem:compare}
+Let $v_n\in[0,1]$ be predictable, and let $\bar R>0$, $\xi\in\R^N$ and $m,h$ be experts. Let one of $y,y'$ be the sequence $x$ and the other one $\hx$. Then
+\[
+\sum_{n<T}\E\bigl[v_n\,\ka^{\bar R,\xi}_{mh,n}(y)\bigr]\le3\sum_{n<T}\E\bigl[v_n\,\ka^{\bar R/4,\xi}_{mh,n}(y')\bigr]+4\bar R\,\bigl(1+\E\operatorname{TV}(v)\bigr)+\frac{100\,T}{\bar R}\,(1+\bar R\abs\xi_1)^2 .
+\]
+\end{lemma}
+\begin{proof}
+Let $S_n$ be the walk on $x$ and $\hat S_n$ the walk on $\hx$, each with its radius, which is $\bar R$ or $\bar R/4$. Let $u=S_n+(x_{n,m}-x_{n,h})$ and $\hat u=\hat S_n+(\hx_{n,m}-\hx_{n,h})$, and let $\delta=\hx_n-x_n$. Since projections commute with rotations, $\abs{S_{n+1}-\hat S_{n+1}}$ is the distance of the projections of $u$ and of $e^{-\ii\xi\cdot\delta}\hat u$, and $e^{-\ii\xi\cdot\delta}\hat u$ is cut by the same amount as $\hat u$. We write $e^{-\ii\xi\cdot\delta}\hat u=\hat S_n+(x_{n,m}-x_{n,h})+\zeta$ with
+\[
+\zeta=-\ii(\xi\cdot\delta)\hat S_n+\bigl(e^{-\ii\xi\cdot\delta}-1+\ii\xi\cdot\delta\bigr)\hat S_n+\bigl(e^{-\ii\xi\cdot\delta}-1\bigr)(\hx_{n,m}-\hx_{n,h})+(\delta_m-\delta_h).
+\]
+Fix $\hx_0,\dots,\hx_{n-1}$, and let $\E_n$ be the expectation over $\hx_n$. Since $\E_n\delta=0$ and $\hat S_n$ is fixed, the first and the last term have mean zero. We have $\abs{\xi\cdot\delta}\le3\abs\xi_1$, and so the absolute values of the two other terms are at most $18\abs\xi_1^2\bar R$ and $9\abs\xi_1$. Also $\abs\zeta\le3\bar R\abs\xi_1+4$. Since $\abs{S_n-\hat S_n}\le2\bar R$, we get
+\begin{align*}
+\E_n\abs{u-e^{-\ii\xi\cdot\delta}\hat u}^2&\le\abs{S_n-\hat S_n}^2+4\bar R\,\abs{\E_n\zeta}+\E_n\abs\zeta^2\\
+&\le\abs{S_n-\hat S_n}^2+100\,(1+\bar R\abs\xi_1)^2 .
+\end{align*}
+Let $D_n=\abs{S_n-\hat S_n}^2\le4\bar R^2$. We apply Lemma~\ref{lem:walk}(ii) with the radii $\bar R$ and $\bar R/4$, multiply by $v_n$, which is fixed under $\E_n$, and take expectations. This gives
+\[
+\bar R\,\E[v_n\ka_n^{\bar R}(y)]\le3\bar R\,\E[v_n\ka_n^{\bar R/4}(y')]+\E[v_n(D_n-D_{n+1})]+100\,(1+\bar R\abs\xi_1)^2 .
+\]
+Finally $\sum_{n<T}v_n(D_n-D_{n+1})\le4\bar R^2(1+\operatorname{TV}(v))$ by summation by parts (\lean{sum_mul_sub_le}).
+\end{proof}
+
+This proof uses $\E_n\delta=0$ for the two terms of $\zeta$ that are linear in $\delta$. For the first one it is important that $\hat S_n$ depends only on the past.
+
+\subsection{Followed weights}\label{sub:weights}
+From now on we fix a level $\nu<T$ and omit it from the notation. So $\theta=\theta_\nu$. Let $R>0$. We assume that
+\begin{equation}\label{eq:small}
+0<\theta\le\tfrac1{100},\qquad\theta RN^2\le\tfrac1{10240},\qquad e^{18\theta^2T}\le1.01
+\end{equation}
+(\lean{PathSmall}). We use the weights $\om_{ij}(z)=q_i^\theta(z)\,q_j^\theta(z)$. We want the amount of a bet on the pair $i,j$ to be at most a multiple of $\om_{ij}(X_n)$, so that the probabilities stay nonnegative. But a factor that changes in every round would spoil the summation by parts. So we compute the weights from followers.
+
+For a sequence $y$ in $[0,3]^N$ with partial sums $Y_n$ and experts $m,h$ let
+\[
+c_{mh,n}(y)=Y_{n,m}-Y_{n,h}-S^{16R,0}_{mh,n}(y).
+\]
+This is the position of the follower with leash $16R$ of the real path $Y_{n,m}-Y_{n,h}$. Let
+\[
+V_{m,n}=\Bigl(\sum_he^{\theta c_{mh,n}}\Bigr)^{-1},\qquad V_{ij,n}(y)=V_{i,n}V_{j,n}.
+\]
+If we replace $c_{mh,n}$ by $Y_{n,m}-Y_{n,h}$ then $V_{m,n}$ becomes $q_m^\theta(Y_n)$. Since $\theta\cdot16R\le\frac12$ and $c_{mm,n}=0$,
+\begin{equation}\label{eq:Vom}
+e^{-1}\om_{ij}(Y_n)\le V_{ij,n}(y)\le e\,\om_{ij}(Y_n),\qquad0<V_{ij,n}(y)\le1 .
+\end{equation}
+
+\begin{lemma}[\lean{abs_fv_succ_le}, \lean{Ev_fv_mem}, \lean{Ev_mov_le}]\label{lem:weights}
+Assume \eqref{eq:small}, and let
+\[
+M_n(y)=\sum_{m,h}V_{mh,n}(y)\,\ka^{16R,0}_{mh,n}(y),\qquad K=\sum_{m,h}\sum_{n<T}\om_{mh}(X_n)\,\ka^{4R,0}_{mh,n}(x).
+\]
+\begin{enumerate}
+\item If $y_n\in[0,3]^N$ then $\abs{V_{ij,n+1}(y)-V_{ij,n}(y)}\le40\,\theta\,M_n(y)$.
+\item If $\hx$ are the estimates for some pair, then for all $m,h$ and $n\le T$
+\[
+\tfrac13\,\om_{mh}(X_n)\le\E V_{mh,n}(\hx)\le3\,\om_{mh}(X_n).
+\]
+\item $\sum_{n<T}\E M_n(\hx)\le18K+200N^2\bigl(R+\frac TR\bigr)$.
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+(i) We have $\abs{c_{mh,n+1}-c_{mh,n}}=\ka_{mh,n}^{16R,0}\le3$, and $3\theta\le\frac12$. So the sum in the definition of $V_{m,n}$ changes by at most $2\theta\sum_he^{\theta c_{mh,n}}\ka_{mh,n}^{16R,0}$, and by at most a factor $e^{\pm1/2}$. Hence
+\[
+\abs{V_{m,n+1}-V_{m,n}}\le2e^{1/2}\theta\,V_{m,n}\sum_hV_{m,n}e^{\theta c_{mh,n}}\ka_{mh,n}^{16R,0}\le20\,\theta\sum_hV_{mh,n}\ka_{mh,n}^{16R,0},
+\]
+since $V_{m,n}e^{\theta c_{mh,n}}\le e\,q_m^\theta(Y_n)e^{\theta(Y_{n,m}-Y_{n,h})}=e\,q_h^\theta(Y_n)\le e^{3/2}V_{h,n}$. Now use $V_{i,n}\le1$.
+
+(ii) By \eqref{eq:Ecum}, \eqref{eq:small} and Lemma~\ref{lem:products}, $\E\om_{mh}(\hX_n)$ is between $0.99\,\om_{mh}(X_n)$ and $1.01\,\om_{mh}(X_n)$. Combine this with \eqref{eq:Vom}.
+
+(iii) Let $Y$ be the left side. Apply Lemma~\ref{lem:compare} with $\bar R=16R$, $\xi=0$, $y=\hx$, $y'=x$ and the weights $V_{mh,n}(\hx)$. On the right side the moves on $x$ are not random, so (ii) gives
+\[
+\sum_{n<T}\E\bigl[V_{mh,n}\,\ka^{16R,0}_{mh,n}(\hx)\bigr]\le9\sum_{n<T}\om_{mh}(X_n)\,\ka_{mh,n}^{4R,0}(x)+64R\,(1+40\,\theta\,Y)+\frac{100\,T}{16R},
+\]
+where we used (i) to bound the variation of the weights. We sum over all $m$ and $h$. This gives $Y\le9K+64N^2R+7N^2\frac TR+2560\,\theta RN^2\,Y$, and the last term is at most $\frac14Y$ by \eqref{eq:small}.
+\end{proof}
+
+\subsection{Predictions and their gain}\label{sub:gain}
+Let $i\ne j$ and $\xi\in\R^N$, and let $\hx$ be the estimates for the pair $i,j$. The \emph{prediction} for the pair $i,j$ and the \emph{frequency} $\xi$ after $n$ rounds is
+\begin{equation}\label{eq:pred}
+D^\xi_{ij,n}=\frac1R\,\E\Bigl[V_{ij,n}(\hx)\,\operatorname{Re}S^{R,\xi}_{ij,n}(\hx)\Bigr].
+\end{equation}
+We bet by moving a multiple of it from the probability of $i$ to that of $j$. Let
+\[
+A^\xi_{ij}=\sum_{n<T}\om_{ij}(X_n)\,\ka^{4R,\xi}_{ij,n}(x).
+\]
+So $K=\sum_{i,j}A^0_{ij}$. The terms with $i=j$ are $0$.
+
+\begin{lemma}[\lean{pred_gain}]\label{lem:gain}
+Assume \eqref{eq:small}. Then
+\[
+\sum_{n<T}D^\xi_{ij,n}\,(x_{n,i}-x_{n,j})\ge\frac19A^\xi_{ij}-5000\,\theta R\,K-300\,(1+R\abs\xi_1)^2\Bigl(R+\frac TR\Bigr).
+\]
+\end{lemma}
+\begin{proof}
+We write $V_n=V_{ij,n}(\hx)$ and $\hat\ka_n=\ka_{ij,n}^{R,\xi}(\hx)$. Let $\tau=\E\operatorname{TV}(V)$ and $W=\sum_{n<T}\E[V_n\hat\ka_n]$.
+
+\emph{Comparison of the cuts on the losses and on the estimates.} Lemma~\ref{lem:compare} with $\bar R=4R$, $y=x$, $y'=\hx$ and $v_n=V_n$, together with Lemma~\ref{lem:weights}(ii), gives
+\[
+\tfrac13A^\xi_{ij}\le3W+16R(1+\tau)+400\,(1+R\abs\xi_1)^2\,\frac TR .
+\]
+
+\emph{The walk on the estimates earns its cuts.} We apply Lemma~\ref{lem:walk}(i) with radius $R$ to $\hx$, multiply by $V_n$, sum by parts and take expectations. Since $\hx_n$ is independent of the past and has mean $x_n$,
+\[
+\E\bigl[V_n\operatorname{Re}S_{ij,n}^{R,\xi}(\hx)\,(\hx_{n,i}-\hx_{n,j})\bigr]=R\,D_{ij,n}^\xi\,(x_{n,i}-x_{n,j}),
+\]
+and after dividing by $R$ we get
+\[
+W\le\sum_{n<T}D_{ij,n}^\xi\,(x_{n,i}-x_{n,j})+\frac R2(1+\tau)+\frac92\cdot\frac TR .
+\]
+
+\emph{The variation of the weights.} By Lemma~\ref{lem:weights}(i) and (iii) and \eqref{eq:small},
+\[
+R\tau\le40\,\theta R\Bigl(18K+200N^2\Bigl(R+\frac TR\Bigr)\Bigr)\le720\,\theta R\,K+R+\frac TR .
+\]
+The first two inequalities give
+\[
+\sum_{n<T}D^\xi_{ij,n}\,(x_{n,i}-x_{n,j})\ge\frac19A^\xi_{ij}-\frac{35}6R(1+\tau)-\Bigl(\frac92+\frac{400}3(1+R\abs\xi_1)^2\Bigr)\frac TR .
+\]
+Now insert the bound for $R\tau$. The coefficient of $\theta R\,K$ is $\frac{35}6\cdot720=4200$, and the other terms are at most $300\,(1+R\abs\xi_1)^2(R+\frac TR)$.
+\end{proof}
+
+In this proof an expected weight $\E V_n$ is used only as a factor of a number that is not random. This is why we can afford to compare weights at two different points in \eqref{eq:Vom} with constant factors.
+
+For the honesty of the mechanism we need the following.
+
+\begin{lemma}[\lean{abs_pred_le}, \lean{Ev_change}, \lean{abs_pred_slope_le}]\label{lem:predslope}
+Assume \eqref{eq:small} and let $0\le n\le T$. Then $\abs{D^\xi_{ij,n}}\le3\,\om_{ij}(X_n)$. For $s<n$ and $u\in\{i,j\}$ the number $D_{ij,n}^\xi$ is affine in $x_{s,u}$. Its slope does not depend on $x_s$ and is at most
+\[
+\frac{4\,(1+R\abs\xi_1)}R\;\om_{ij}(X_n-x_s)
+\]
+in absolute value.
+\end{lemma}
+\begin{proof}
+The first claim follows from $\abs{S_{ij,n}^{R,\xi}}\le R$ and Lemma~\ref{lem:weights}(ii).
+
+Only the probabilities of the values $3e_u$ and $0$ of $\hx_s$ depend on $x_{s,u}$. So $D_{ij,n}^\xi$ is affine in $x_{s,u}$, with slope $\frac13\E[f(\hx')-f(\hx^0)]$. Here $f(y)=\frac1RV_{ij,n}(y)\operatorname{Re}S^{R,\xi}_{ij,n}(y)$, and $\hx'$ and $\hx^0$ arise from $\hx$ by setting $\hx_s$ to $3e_u$ and to $0$. This does not depend on $x_s$.
+
+The walks for $\hx'$ and $\hx^0$ agree up to round $s$. After round $s$ they differ by at most $3\bar R\abs\xi_1+3$, where $\bar R$ is the radius, since the rotations differ by an angle of at most $3\abs\xi_1$ and the steps differ by at most $3$. By \eqref{eq:stay} this remains true for all later rounds. We use it for $\bar R=R$, and for $\bar R=16R$ and $\xi=0$. In the second case the partial sums also differ by at most $3$, so each $c_{mh,n}$ changes by at most $6$. Hence $V_{ij,n}(\hx')$ and $V_{ij,n}(\hx^0)$ differ by a factor between $e^{-12\theta}$ and $e^{12\theta}$, and
+\[
+\abs{f(\hx')-f(\hx^0)}\le\Bigl(e^{12\theta}-1+\frac{3R\abs\xi_1+3}R\Bigr)V_{ij,n}(\hx^0)\le\frac{4(1+R\abs\xi_1)}R\,V_{ij,n}(\hx^0),
+\]
+since $e^{12\theta}-1\le\frac1R$ by \eqref{eq:small}. Finally, $\hx^0$ is the sequence of the estimates if $x_s$ is replaced by $0$. So $\E V_{ij,n}(\hx^0)\le3\,\om_{ij}(X_n-x_s)$ by Lemma~\ref{lem:weights}(ii).
+\end{proof}
+
+The sum over $j\ne i$ of the bounds on the slope is a multiple of $a_{i,\nu+1}(X_n-x_s)$, since $\theta=\eta_{\nu+1}$ and $\theta\sum_{j\ne i}\om_{ij}=a_{i,\nu+1}$. This number also occurs in Lemma~\ref{lem:base}(ii), at the same point. So the base rule can pay for the slopes of the bets, also for experts with very large losses.
+
+\subsection{The error field}\label{sub:field}
+We bound the error field \eqref{eq:field} and its derivatives at the fixed level. For a word $w=(h_1,\dots,h_m)$ in $\{1,\dots,N\}$ let $\abs w=m$ and $\partial_w=\partial_{h_1}\cdots\partial_{h_m}$. In Section~\ref{sub:waves} the function $e_{ij,n}$ is evaluated at a point that moves in the direction $h$ if a certain follower for the experts $h$ and $i$ moves. We want to compare the cost with the length of this move times $\om_{ih}$. So for a derivative in the direction $h$ we need a bound with the weight $\om_{ih}$, and not only with $\om_{ij}$. In this subsection we assume that for some $\sigma\ge0$
+\begin{equation}\label{eq:admfield}
+(\theta,3,16\,\theta,\sigma)\text{ is admissible for $T$ and $k$, and let }\eps=17N^2(k+1)\sigma^{k+1}.
+\end{equation}
+
+\begin{lemma}[\lean{dom_word_trf}, \lean{abs_Dw_efld_le}, \lean{abs_Dw_efld_succ_le}]\label{lem:field}
+Assume \eqref{eq:admfield}. Let $i\ne j$, let $w$ be a word, and let $b\ne i$ be an expert such that $b=j$ or $b$ is a letter of $w$. Then for all $z\in\R^N$
+\begin{align}
+\abs{\partial_we_{ij,n}(z)}&\le\eps\,(8\theta)^{\abs w}\abs w!\;\om_{ib}(z)&&(n\le T),\label{eq:field1}\\
+T\,\abs{\partial_w(e_{ij,n+1}-e_{ij,n})(z)}&\le\eps\,(8\theta)^{\abs w}\abs w!&&(n<T).\label{eq:field2}
+\end{align}
+\end{lemma}
+\begin{proof}
+We first show that $\partial_wF_{ij}$ is $(8\theta,C_w)$-dominated by $\om_{ib}$, for $p=3$ and
+\[
+C_w=8N^2(8\theta)^{\abs w}\abs w! .
+\]
+By Cauchy--Schwarz $(\sum_ue^{-\theta z_u})^2\le N\sum_ue^{-2\theta z_u}$, and hence $q_u^{2\theta}\le N(q_u^\theta)^2\le Nq_u^\theta$. So each of the two products in $F_{ij}$ is at most $N\om_{ij}$, and by Lemma~\ref{lem:products} $F_{ij}$ is $(4\theta,2N)$-dominated by $\om_{ij}$. For $b\ne i,j$ the derivative $\partial_bF_{ij}$ is by \eqref{eq:dq} a sum of four products of three weights with the coefficients $\pm\theta$ and $\pm2\theta$, and $q_i$ and $q_b$ with some rates occur in each product. So $\partial_bF_{ij}$ is $(4\theta,6\theta N^2)$-dominated by $\om_{ib}$. Finally, if $g$ is $(a,C)$-dominated by some function $F$, then $\partial_{w'}g$ with $\abs{w'}=m$ is $(2a,4C(2a)^mm!)$-dominated by $F$, since $(l+m+2)!\le2^{l+m+2}(l+2)!\,m!$. If $b=j$ we use this for $g=F_{ij}$ and $w'=w$. Otherwise $b$ is a letter of $w$, and we use it for $g=\partial_bF_{ij}$ and the rest of the word.
+
+The estimate \eqref{eq:field1} follows from Lemma~\ref{lem:many}(iii), since operators commute with derivatives and $2.02\cdot8\le17$. By \eqref{eq:adm}, admissibility for $a=16\theta$ implies admissibility for $a=8\theta$.
+
+For \eqref{eq:field2} we take $b=j$. Let $\Delta_n=E_{n,k}(P^{ij})-E_{n,k}(H)$. By \eqref{eq:rec2},
+\[
+e_{ij,n+1}(z)-e_{ij,n}(z)=\bigl((L_n-H_n)\Delta_n-(L_n-P_n^{ij})U_{n,k}(P^{ij})+(L_n-H_n)U_{n,k}(H)\bigr)F_{ij}\,(z-X_{n+1}).
+\]
+The derivatives $\partial_w$ of the last two terms are at most $1.01\,C_w(k+1)\sigma^{k+1}/T$ by Lemma~\ref{lem:many}(ii), since $\om_{ij}\le1$. For the first term we use that $T(L_n-H_n)\partial_wF_{ij}$ is $(16\theta,\sigma C_w)$-dominated by $\om_{ij}$ (\lean{Dom.mark}). Indeed, by the proof of Lemma~\ref{lem:mark} its derivatives of order $l$ at $z$ are at most
+\[
+T\cdot12e^{9\theta}C_w(8\theta)^{l+2}\frac{(l+4)!}2\,\om_{ij}(z)\le\sigma C_w(16\theta)^l\,\frac{(l+2)!}2\,\om_{ij}(z),
+\]
+since $(l+3)(l+4)\le12\cdot2^l$ and $144\,e^{12\theta}(16\theta)^2T\le\sigma$. By Lemma~\ref{lem:many}(iii) the first term contributes at most $2.02\,\sigma C_w(k+1)\sigma^{k+1}/T$. The sum of the three bounds is at most $2.02\cdot1.02\cdot8N^2\le17N^2$ times $(8\theta)^{\abs w}\abs w!(k+1)\sigma^{k+1}/T$.
+\end{proof}
+
+We also need that $e_{ij,n}(z)$ and $\om_{ij}(z)$ do not change if the same number is added to all entries of $z$ (\lean{efld_add_const}). This holds for the weights by their definition, and translations preserve it.
+
+\subsection{Waves}\label{sub:waves}
+Now we write the error field near the followers as a sum of waves. The first step is a sine series for the function $y\mapsto y$ near $0$ with rapidly decreasing coefficients.
+
+\begin{lemma}[\lean{exists_sine_series}]\label{lem:sine}
+There are real numbers $\gamma_0,\gamma_1,\dots$ with
+\[
+\Gamma=\sum_{r\ge0}\abs{\gamma_r}(1+r)^2<\infty\qquad\text{and}\qquad y=\sum_{r\ge0}\gamma_r\sin(2\pi ry)\quad\text{for }\abs y\le\tfrac1{10} .
+\]
+\end{lemma}
+\begin{proof}
+On $[0,1]$ the series $\sum_{r\ge1}r^{-5}\sin(2\pi rx)$ is a constant multiple of the Bernoulli polynomial $B_5(x)=x^5-\frac52x^4+\dots$. The fourth central difference with step $h=\frac1{10}$ of a function $f$ is $f(x+2h)-4f(x+h)+6f(x)-4f(x-h)+f(x-2h)$. For $B_5$ it is $120h^4(x-\frac12)$. We take it at $x=\frac12+y$ with $\abs y\le\frac1{10}$, so that all five points are in $[0,1]$. On the other side, it multiplies $\sin(2\pi rx)$ by $(2-2\cos(2\pi rh))^2$, and $\sin(2\pi r(\frac12+y))=(-1)^r\sin(2\pi ry)$. So the identity holds with $\gamma_0=0$ and with $\gamma_r$, for $r\ge1$, equal to a constant times $(-1)^r(2-2\cos(2\pi r/10))^2r^{-5}$.
+\end{proof}
+
+We fix such a sequence, and with it $\Gamma$. For $R>0$ and $\abs t\le4R$ the lemma gives
+\begin{equation}\label{eq:tsine}
+t=40R\sum_{r\ge0}\gamma_r\sin\frac{2\pi rt}{40R}=\sum_{r\ge0}\ \sum_{\pm}\pm\frac{20R\,\gamma_r}{\ii}\,\exp\Bigl(\pm\ii\,\frac{2\pi rt}{40R}\Bigr).
+\end{equation}
+
+Fix $i\ne j$, and let $\bar X_n\in\R^N$ be the vector whose entries
+\[
+\bar X_{n,h}=X_{n,h}-X_{n,i}-S_{hi,n}^{4R,0}(x)
+\]
+are the positions of the followers with leash $4R$ of the paths $X_{n,h}-X_{n,i}$. Then $\bar X_{n,i}=0$, and the vector $t_n$ with the entries $t_{n,h}=X_{n,h}-X_{n,i}-\bar X_{n,h}$ has entries of absolute value at most $4R$. By invariance under constants,
+\[
+e_{ij,n}(X_n)=e_{ij,n}(\bar X_n+t_n).
+\]
+The idea is now to expand in $t_n$ by Taylor's formula, and to replace each factor $t_{n,h}$ by \eqref{eq:tsine}. This gives waves $e^{\ii\xi\cdot X_n}$ with coefficients that depend on $\bar X_n$ and on the function $e_{ij,n}$. The point $\bar X_n$ changes only if a follower moves, and the change of $e_{ij,n}$ with $n$ is small by \eqref{eq:field2}.
+
+\begin{proposition}[\lean{exists_waves}]\label{prop:waves}
+Assume \eqref{eq:small} and \eqref{eq:admfield}, and let $320\,\theta RN\,\Gamma\le\frac12$. Let $\delta>0$ and $i\ne j$. There are finitely many frequencies $\xi_\zeta\in\R^N$, $\zeta\in Z$, and numbers $\mu_\zeta\ge0$ with
+\begin{equation}\label{eq:mu}
+\sum_{\zeta\in Z}\mu_\zeta\,(1+R\abs{\xi_\zeta}_1)^2\le4,
+\end{equation}
+such that for all $x_0,\dots,x_{T-1}\in[0,1]^N$
+\begin{equation}\label{eq:waves}
+\Abs{\sum_{n<T}e_{ij,n}(X_n)(x_{n,i}-x_{n,j})}\le T\delta+\eps\Bigl(3\sum_{\zeta\in Z}\mu_\zeta A^{\xi_\zeta}_{ij}+64R+48K\Bigr).
+\end{equation}
+The frequencies and the numbers $\mu_\zeta$ do not depend on the losses.
+\end{proposition}
+\begin{proof}
+\emph{The expansion.} Let $\delta'\in(0,\frac1{10}]$, and choose $r_0$ such that the first $r_0$ terms of the series in Lemma~\ref{lem:sine} give $y$ up to an error of at most $\delta'$ for all $\abs y\le\frac1{10}$. Let $J\ge0$. In \eqref{eq:tsine} we keep the terms with $r<r_0$. This replaces $t_{n,h}$ by $\tilde t_{n,h}$ with $\abs{t_{n,h}-\tilde t_{n,h}}\le40R\,\delta'$, and $\abs{\tilde t_{n,h}}\le8R$. By \eqref{eq:field1} for words of one letter, with $b=j$,
+\[
+\abs{e_{ij,n}(\bar X_n+t_n)-e_{ij,n}(\bar X_n+\tilde t_n)}\le N\cdot40R\,\delta'\cdot8\theta\,\eps\le\eps\,\delta' .
+\]
+Taylor's formula of order $J$ at $\bar X_n$, with \eqref{eq:field1} for words of length $J$, gives
+\[
+\Abs{e_{ij,n}(\bar X_n+\tilde t_n)-\sum_{m<J}\frac1{m!}\sum_{\abs w=m}\tilde t_{n,w}\,\partial_we_{ij,n}(\bar X_n)}\le\frac{(8RN)^J}{J!}\,\eps\,(8\theta)^JJ!\le\eps\,2^{-J},
+\]
+where $\tilde t_{n,w}$ is the product of the entries $\tilde t_{n,h}$ over the letters $h$ of $w$, and we used \eqref{eq:small}.
+
+\emph{The index set.} We expand the products $\tilde t_{n,w}$. The terms are indexed by the set $Z$ of all $\zeta=((h_1,r_1,\pm_1),\dots,(h_m,r_m,\pm_m))$ with $m<J$, $h_a\le N$ and $r_a<r_0$. The frequency of $\zeta$ is
+\[
+\xi_\zeta=\sum_{a=1}^m\pm_a\frac{2\pi r_a}{40R}\,(e_{h_a}-e_i),
+\]
+and the term is a constant of absolute value $\frac1{m!}\prod_a20R\abs{\gamma_{r_a}}$ times
+\[
+g_{\zeta,n}\,e^{\ii\xi_\zeta\cdot X_n},\qquad g_{\zeta,n}=\partial_we_{ij,n}(\bar X_n)\,e^{-\ii\xi_\zeta\cdot \bar X_n},\qquad w=(h_1,\dots,h_m).
+\]
+Here we used that the entries of $\xi_\zeta$ have sum $0$ and $\bar X_{n,i}=0$, so that $\sum_a\pm_a\frac{2\pi r_a}{40R}t_{n,h_a}=\xi_\zeta\cdot(X_n-\bar X_n)$. Let
+\[
+\mu_\zeta=(m+1)\prod_{a=1}^m160\,\theta R\,\abs{\gamma_{r_a}} .
+\]
+We have $R\abs{\xi_\zeta}_1\le\sum_ar_a$, and so $(1+R\abs{\xi_\zeta}_1)^2\le\prod_a(1+r_a)^2$. The sum over all letters $(h,r,\pm)$ of $160\,\theta R\abs{\gamma_r}(1+r)^2$ is at most $320\,\theta RN\,\Gamma\le\frac12$. So the left side of \eqref{eq:mu} is at most $\sum_{m\ge0}(m+1)2^{-m}=4$ (\lean{sum_msz_le}).
+
+\emph{One wave.} We fix $\zeta$ and omit it. We claim that \eqref{eq:g1} holds for $n\le T$ and \eqref{eq:g2} for $n<T$ (\lean{norm_wcf_le}, \lean{norm_wcf_succ_le}):
+\begin{align}
+\abs{g_n}&\le\eps\,(8\theta)^mm!\cdot3\,\om_{ij}(X_n),\label{eq:g1}\\
+\abs{g_{n+1}-g_n}&\le\eps\,(8\theta)^mm!\Bigl(\frac1T+3\bigl(8\theta(m+1)+\abs\xi_1\bigr)\sum_{h\ne i}\om_{ih}(X_n)\,\ka_{hi,n}^{4R,0}(x)\Bigr).\label{eq:g2}
+\end{align}
+The entries of $\bar X_n$ differ from those of $X_n$ by at most $4R$, up to the common number $X_{n,i}$, and by at most $1$ from those of $\bar X_{n+1}$ if $n<T$. By \eqref{eq:small}, $\om_{mh}\le3\,\om_{mh}(X_n)$ at $\bar X_n$ and on the segment from $\bar X_n$ to $\bar X_{n+1}$ for all $m,h$ (\lean{om_near}, \lean{fpt_line}). So \eqref{eq:g1} follows from \eqref{eq:field1} with $b=j$. In \eqref{eq:g2} the first term comes from the change of the function $e_{ij,n}$, by \eqref{eq:field2}. The rest comes from the change of $\bar X_n$. The entry $h$ changes by at most $\ka_{hi,n}^{4R,0}(x)$, and the entry $i$ does not change. The absolute value of the derivative of $\partial_we_{ij,n}(c)\,e^{-\ii\xi\cdot c}$ in $c_h$, $h\ne i$, is at most
+\[
+\abs{\partial_h\partial_we_{ij,n}(c)}+\abs{\xi_h}\,\abs{\partial_we_{ij,n}(c)} .
+\]
+In the first term $h$ is a letter of the word $hw$. In the second term $\xi_h\ne0$ only if $h$ is a letter of $w$. So we can use \eqref{eq:field1} with $b=h$ for both, and get the weight $\om_{ih}$. This proves \eqref{eq:g2}.
+
+Now apply Lemma~\ref{lem:walk}(iii) to the sequence $x$ with radius $4R$. The sum of $\om_{ih}(X_n)\ka_{hi,n}^{4R,0}(x)$ over $h\ne i$ and $n<T$ is at most $K$. So \eqref{eq:g1} and~\eqref{eq:g2} give (\lean{norm_sum_wave_le})
+\[
+\Abs{\sum_{n<T}g_n\,e^{\ii\xi\cdot X_n}(x_{n,i}-x_{n,j})}\le\eps\,(8\theta)^m(m+1)!\,\bigl(3A_{ij}^\xi+16R+12(1+R\abs\xi_1)K\bigr),
+\]
+where we used $8\theta R\le1$ and $\om_{ij}\le1$. After multiplication by the constant of the term, the factor in front is $\eps\mu_\zeta$.
+
+\emph{Conclusion.} Sum over $\zeta$ and use \eqref{eq:mu}. Since $\abs{x_{n,i}-x_{n,j}}\le1$, the errors of the expansion cost at most $T\eps(\delta'+2^{-J})$, which is at most $T\delta$ if $\delta'$ is small and $J$ is large. These choices depend only on $\eps$ and $\delta$.
+\end{proof}
+
+The constants in \eqref{eq:mu} and \eqref{eq:waves} do not depend on $T$, on the number of waves or on $\delta$. The decay of $\gamma_r$ is needed for this. It is also important that the right side of \eqref{eq:g2} has the weight $\om_{ih}$ of the expert whose follower moves, since this is what $K$ measures.
+
+\subsection{Extra transfers}\label{sub:transfer}
+We combine Lemmas~\ref{lem:gain} and~\ref{lem:predslope} with Proposition~\ref{prop:waves}. We add to the set $Z$ one more element with frequency $0$ and $\mu=1$, and let
+\[
+D_{ij,n}=\sum_{\zeta\in Z}\mu_\zeta\,D_{ij,n}^{\xi_\zeta},\qquad\mathcal S_{ij}=\sum_{\zeta\in Z}\mu_\zeta\,A_{ij}^{\xi_\zeta}.
+\]
+
+\begin{lemma}[\lean{exists_xfer}]\label{lem:transfer}
+Under the assumptions of Proposition~\ref{prop:waves} the following holds for all $n$ with $0\le n\le T$.
+\begin{enumerate}
+\item $\abs{D_{ij,n}}\le15\,\om_{ij}(X_n)$.
+\item For $s<n$ and $u\in\{i,j\}$, $D_{ij,n}$ is affine in $x_{s,u}$, and its slope does not depend on $x_s$ and is at most $\frac{20}R\,\om_{ij}(X_n-x_s)$ in absolute value.
+\item $\displaystyle\sum_{n<T}D_{ij,n}(x_{n,i}-x_{n,j})\ge\frac19\mathcal S_{ij}-25000\,\theta R\,K-1500\Bigl(R+\frac TR\Bigr)$.
+\item $A_{ij}^0\le\mathcal S_{ij}$, and $\displaystyle\Abs{\sum_{n<T}e_{ij,n}(X_n)(x_{n,i}-x_{n,j})}\le T\delta+\eps\,(3\,\mathcal S_{ij}+64R+48K)$.
+\end{enumerate}
+The numbers $D_{ij,n}$ are Borel measurable functions of $x_0,\dots,x_{n-1}$.
+\end{lemma}
+\begin{proof}
+Now the sum in \eqref{eq:mu} is at most $5$, and so are the sums $\sum_\zeta\mu_\zeta$ and $\sum_\zeta\mu_\zeta(1+R\abs{\xi_\zeta}_1)$. The claims follow from the results mentioned. For the measurability, the expectation in \eqref{eq:pred} is a finite sum over the cases of $\hx_0,\dots,\hx_{n-1}$. In each term the probability is a polynomial in the losses, the estimates are affine in the losses, and the expression in brackets is a Borel measurable function of the estimates.
+\end{proof}
+
+\subsection{The mechanism and its regret}\label{sub:mech}
+Let $\rho_0=\min\bigl(\frac1{450000},\frac1{640(\Gamma+1)}\bigr)$, with $\Gamma$ as in Lemma~\ref{lem:sine}, and let
+\begin{equation}\label{eq:parA}
+k=\Bigl\lceil9\log N+\log\frac{17\cdot10^6}{\rho_0}\Bigr\rceil,\qquad\eta_0=\frac1{4000\sqrt{T(k+1)}} .
+\end{equation}
+For each level $\nu<T$ we use $\theta_\nu=\eta_{\nu+1}=\eta_0/2^{\nu+1}$ and
+\[
+\rho=\frac{\rho_0}{N^3},\qquad R_\nu=\frac\rho{\theta_\nu},\qquad\alpha_\nu=\frac\rho{1000N^2\,4^\nu},\qquad\sigma_\nu=\frac1{1000\cdot4^\nu},\qquad\delta=\frac1{N^2T^2}.
+\]
+We write $D^\nu_{ij,n}$, $K_\nu$ and so on for the objects of the previous subsections at level $\nu$, with $R=R_\nu$ and $\sigma=\sigma_\nu$.
+
+\emph{The assumptions hold.} Since $\eta_0^2T(k+1)=\frac1{4000^2}$, the number $72(p-1)e^{4p\eta}a^2T(k+1)$ in \eqref{eq:adm} is
+\begin{itemize}[leftmargin=2em]
+\item at most $576\,e^{12\eta_0}\,4^{-\nu}/4000^2\le\sigma_\nu$ for $p=3$, $\eta=\eta_\nu$ and $a=2\eta_\nu$;
+\item at most $9216\,e^{12\eta_0}\,4^{-\nu}/4000^2\le\sigma_\nu$ for $p=3$, $\eta=\theta_\nu$ and $a=16\theta_\nu=8\eta_\nu$;
+\item at most $288\,e^{8\eta_0}/4000^2\le\frac1{50}$ for $p=2$, $\eta=\eta_\nu$ and $a=2\eta_\nu$.
+\end{itemize}
+Moreover, $\eta_0^2T\le1/4000^2$, and so $e^{41\eta^2T}\le1.01$ for $0\le\eta\le\eta_0$. So \eqref{eq:lev} and \eqref{eq:admfield} hold. We have $\theta_\nu R_\nu N^2=\rho N^2\le\rho_0$, which gives \eqref{eq:small}, and $320\,\theta_\nu R_\nu N\,\Gamma\le320\,\rho_0\Gamma\le\frac12$.
+
+\emph{The rule.} After $n$ rounds let
+\begin{equation}\label{eq:rule}
+p_i=\bar p_i-\sum_{\nu<T}\alpha_\nu\sum_{j\ne i}\bigl(D_{ij,n}^\nu-D_{ji,n}^\nu\bigr).
+\end{equation}
+
+\begin{proposition}[\lean{full_nonneg}, \lean{fslope_neg}, \lean{fullRule}]\label{prop:ruleA}
+The functions \eqref{eq:rule} form a rule. Hence the mechanism is honest.
+\end{proposition}
+\begin{proof}
+The functions $\bar p_i$ are measurable, as we saw after Lemma~\ref{lem:slope}, and the extra transfers are measurable by Lemma~\ref{lem:transfer}. The transfers cancel in the sum over $i$, so $\sum_ip_i=\sum_i\bar p_i=1$. Since $\sum_{j\ne i}\om^\nu_{ij}=q_i^{\theta_\nu}(1-q_i^{\theta_\nu})$, Lemma~\ref{lem:transfer}(i) bounds the extra transfers at level $\nu$ by $30\,\alpha_\nu q_i^{\eta_{\nu+1}}(X_n)$ in absolute value. This is at most $\frac12\beta_{\nu+1}q_i^{\eta_{\nu+1}}(X_n)$, since $60\,\alpha_\nu\le\beta_{\nu+1}$. By Lemma~\ref{lem:base}(i) we get $p_i\ge0$.
+
+Let $s<n$. By Lemma~\ref{lem:base}(ii) and Lemma~\ref{lem:transfer}(ii), $p_i$ is affine in $x_{s,i}$, and its slope does not depend on $x_s$. The extra transfers at level $\nu$ contribute at most $\frac{40\,\alpha_\nu}{R_\nu}\,q_i^{\eta_{\nu+1}}(1-q_i^{\eta_{\nu+1}})$ at the point $X_n-x_s$. Since $160\,\alpha_\nu\le\beta_{\nu+1}\theta_\nu R_\nu$, this is at most $\frac14\beta_{\nu+1}a_{i,\nu+1}(X_n-x_s)$. So the slope of $p_i$ is at most $-\frac14\beta_0a_{i,0}(X_n-x_s)$. This is negative, since $N\ge2$.
+\end{proof}
+
+\begin{lemma}[\lean{level_le}]\label{lem:level}
+For every level $\nu<T$ let
+\[
+\mathcal E_\nu=\sum_{i\ne j}\sum_{n<T}e_{ij,n}^\nu(X_n)(x_{n,i}-x_{n,j}),\qquad\mathcal G_\nu=\sum_{i\ne j}\sum_{n<T}D_{ij,n}^\nu(x_{n,i}-x_{n,j}).
+\]
+Then
+\[
+\frac{c_\nu}2\mathcal E_\nu-\alpha_\nu\mathcal G_\nu\le N^2T\delta+1600\,\alpha_\nu N^2\Bigl(R_\nu+\frac T{R_\nu}\Bigr).
+\]
+\end{lemma}
+\begin{proof}
+We omit $\nu$. Let $\mathcal S=\sum_{i\ne j}\mathcal S_{ij}$, so that $K\le\mathcal S$ by Lemma~\ref{lem:transfer}(iv). The same lemma gives
+\begin{align*}
+\abs{\mathcal E}&\le N^2T\delta+\eps\,(3\,\mathcal S+64N^2R+48N^2K),\\
+\mathcal G&\ge\frac19\,\mathcal S-25000\,\theta RN^2\,K-1500N^2\Bigl(R+\frac TR\Bigr).
+\end{align*}
+We have $450000\,\theta RN^2\le450000\,\rho_0\le1$, and so $\mathcal G\ge\frac1{18}\mathcal S-1500N^2(R+\frac TR)$. We claim that
+\begin{equation}\label{eq:epsalpha}
+1000N^2\eps\le\alpha .
+\end{equation}
+Then $\frac{c_\nu}2\mathcal E\le\frac12\abs{\mathcal E}\le N^2T\delta+\alpha\bigl(\frac{51}{2000}\,\mathcal S+\frac{32}{1000}\,R\bigr)$, and the claim of the lemma follows, since $\frac{51}{2000}\le\frac1{18}$.
+
+For \eqref{eq:epsalpha} note that $\eps=17N^2(k+1)\sigma_\nu^{k+1}$ and $\sigma_\nu^{k+1}\le1000^{-(k+1)}4^{-\nu}$. So \eqref{eq:epsalpha} follows from
+\[
+17\cdot10^6\,N^9\,(k+1)1000^{-(k+1)}\le\rho_0 .
+\]
+This holds by the choice of $k$, since $(k+1)1000^{-(k+1)}\le2^k1000^{-k}\le e^{-k}$.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:main}(i)]
+Let $j_0$ be an expert. By \eqref{eq:rule} the total loss of the rule is the loss of the base rule minus $\sum_\nu\alpha_\nu\mathcal G_\nu$. So Lemmas~\ref{lem:basereg} and~\ref{lem:level} give (\lean{full_regret_le})
+\[
+\sum_{n<T}p^n\cdot x_n\le X_{T,j_0}+2+\sum_{\nu\le T}\beta_\nu\Bigl(\frac{\log N+1}{\eta_\nu}+3\eta_\nu T\Bigr)+\sum_{\nu<T}\Bigl(N^2T\delta+1600\,\alpha_\nu N^2\Bigl(R_\nu+\frac T{R_\nu}\Bigr)\Bigr).
+\]
+Since $\beta_\nu/\eta_\nu=\frac34\,2^{-\nu}/\eta_0$ and $\eta_\nu\eta_0T\le1$, the first sum is at most $\frac1{\eta_0}\bigl(\frac32(\log N+1)+3\bigr)$. In the second sum, $N^2T\delta=\frac1T$. Since $\rho\le1$ and $\theta_\nu^2T\le1$, we have $R_\nu+\frac T{R_\nu}\le\frac2{\rho\theta_\nu}$, and so the other part is at most
+\[
+1600\cdot\frac\rho{1000\cdot4^\nu}\cdot\frac{2\cdot2^{\nu+1}}{\rho\,\eta_0}\le\frac{8\cdot2^{-\nu}}{\eta_0} .
+\]
+So the second sum is at most $1+\frac{16}{\eta_0}$. We take $j_0$ with the smallest $X_{T,j_0}$. Since $\eta_0\le\frac1{4000}$ and $\log N\ge\frac12$, the regret is at most
+\[
+3+\frac1{\eta_0}\Bigl(\frac32\log N+\frac92+16\Bigr)\le\frac{90\log N}{\eta_0}=360000\,\log N\,\sqrt{T(k+1)} .
+\]
+The bound with $90$ is \lean{exists_rule}. Let $b=\log(17\cdot10^6/\rho_0)$. By \eqref{eq:parA}, $k+1\le9\log N+b+2\le(2b+13)\log N$. So the regret is at most $C\sqrt T(\log N)^{3/2}$ with
+\[
+C=360000\,\sqrt{2b+13} .
+\]
+The number $b$ depends only on $\Gamma$, which is an absolute constant.
+\end{proof}
+
+\section{The lower bound}\label{sec:lower}
+
+In this section we prove Theorem~\ref{thm:main}(ii). Fix a strictly proper loss $\ell$ and an honest mechanism, and write $p_i(h)$ for the probability of $i$ after the history $h$. We saw in the proof of Proposition~\ref{prop:rule} that $\ell(\cdot,0)$ is strictly increasing. So $\Delta>0$ (\lean{delta_pos}).
+
+In Sections~\ref{sub:weak}--\ref{sub:binary} we show that honesty makes the influence of a report on the probability of its expert independent of the other reports in the same round, after a passage to histories that consist of bits. In Sections~\ref{sub:hard}--\ref{sub:sens} we use this for experts with random skills.
+
+\subsection{Honesty with two values per round}\label{sub:weak}
+Let $F$ be a real function on histories of $n$ rounds, and let $\lambda_0,\dots,\lambda_{n-1}$ be finitely supported signed measures on the set $[0,1]^N\times\{0,1\}$ of possible rounds. Let
+\begin{equation}\label{eq:ml}
+F(\lambda_0,\dots,\lambda_{n-1})=\sum_{h=(h_0,\dots,h_{n-1})}F(h)\prod_s\lambda_s(\{h_s\}).
+\end{equation}
+This is linear in each \emph{slot} $\lambda_s$. If the $\lambda_s$ are probability measures, it is the expectation of $F$ for independent rounds with these laws. An identity between such expressions holds for all $\lambda_s$ if it holds for point masses. The same is true for weak inequalities if the measures in the slots where we use point masses are nonnegative.
+
+For $b,r\in[0,1]$ and two vectors $z_0,z_1$ of reports let $\operatorname{dev}_i(b,r,z)$ be the law of a round in which the outcome is $1$ with probability $b$, expert $i$ reports $r$, and at the outcome $o$ the others report as in $z_o$. We call it \emph{truthful} if $r=b$.
+
+\begin{lemma}[\lean{weak_honesty}]\label{lem:weak}
+Let $u<n\le T$. Let the measures in the slots before $u$ be nonnegative, and let the laws in the slots after $u$ be truthful laws $\operatorname{dev}_i(b_v,b_v,z_v)$. Then for all $b,r,z$
+\[
+p_i\bigl(\dots,\operatorname{dev}_i(b,r,z),\dots\bigr)\le p_i\bigl(\dots,\operatorname{dev}_i(b,b,z),\dots\bigr),
+\]
+where the laws are in slot $u$.
+\end{lemma}
+\begin{proof}
+If $r\ne b$ and there are point masses before $u$, this is the definition of honesty for the past given by these point masses and the belief given by the other laws, where only the report in round $u$ is false. The general case follows by linearity.
+\end{proof}
+
+Let $u_0(r)$ and $v_0(r)$ be the values of $p_i$ if in slot $u$ expert $i$ reports $r$, the others report as in $z_o$, and the outcome is $o=0$ and $o=1$, respectively. Lemma~\ref{lem:weak} says that
+\begin{equation}\label{eq:proper}
+(1-b)u_0(r)+b\,v_0(r)\le(1-b)u_0(b)+b\,v_0(b)\qquad\text{for all }b,r\in[0,1].
+\end{equation}
+We call a pair of functions $u_0,v_0\colon[0,1]\to\R$ with \eqref{eq:proper} \emph{proper}.
+
+\begin{lemma}[\lean{Proper.sub_eq}]\label{lem:samev}
+Let $(u_0,v_0)$ and $(u_0',v_0)$ be proper with the same $v_0\colon[0,1]\to[0,1]$. Then $u_0-u'_0$ is constant on $[0,\frac78]$.
+\end{lemma}
+\begin{proof}
+Let $b<r\le\frac78$ and $y=v_0(r)-v_0(b)$. The inequalities \eqref{eq:proper} for $(b,r)$ and for $(r,b)$ give
+\[
+b\,y\le(1-b)\bigl(u_0(b)-u_0(r)\bigr),\qquad(1-r)\bigl(u_0(b)-u_0(r)\bigr)\le r\,y,
+\]
+and the same for $u_0'$. So $u_0(b)-u_0(r)$ and $u'_0(b)-u'_0(r)$ are both between $\frac b{1-b}y$ and $\frac r{1-r}y$. Hence $y\ge0$, and their difference is at most $\frac{r-b}{(1-r)(1-b)}y\le64(r-b)y$ in absolute value. Now divide $[b,r]$ into $M$ equal parts and add these estimates. The numbers $y$ add up to at most $1$, and so the difference is at most $64/M$ for every $M$.
+\end{proof}
+
+In the hard examples below, the outcome is always $0$, but the experts report positive probabilities. Such rounds are not truthful, and so Lemma~\ref{lem:weak} does not allow them in the slots after $u$. The next lemma expresses the average of $p_i$ over a grid of such reports in terms of truthful laws, up to a small error, with coefficients whose absolute values have a bounded sum. For $M\ge1$ and $c\in[0,\frac34]$ let $r_\mu=c+\frac\mu{8M}$, $0\le\mu\le M$. For a function $g$ on $[0,1]$ let
+\[
+\mathcal L_c(g)=\sum_{\mu<M}\Bigl(\frac1Mg(r_\mu)-8r_\mu\bigl(g(r_{\mu+1})-g(r_\mu)\bigr)\Bigr).
+\]
+
+\begin{lemma}[\lean{Proper.grid}, \lean{abs_lin_le}]\label{lem:grid}
+Let $(u_0,v_0)$ be proper with values in $[0,1]$, and let $g(b)=(1-b)u_0(b)+b\,v_0(b)$. Then
+\[
+\Abs{\frac1M\sum_{\mu<M}u_0(r_\mu)-\mathcal L_c(g)}\le\frac2M .
+\]
+If $g$ is any function with $\abs g\le e$, then $\abs{\mathcal L_c(g)}\le17e$.
+\end{lemma}
+\begin{proof}
+Let $a=v_0-u_0$ and $h=\frac1{8M}$. By \eqref{eq:proper} we have $h\,a(r_\mu)\le g(r_{\mu+1})-g(r_\mu)\le h\,a(r_{\mu+1})$. So $a$ is nondecreasing on the grid. Since $u_0(b)=g(b)-b\,a(b)$, the term with index $\mu$ in the difference is at most $\frac1M(a(r_{\mu+1})-a(r_\mu))$ in absolute value, and these numbers add up to at most $\frac2M$. The second claim follows by summation by parts, since $\abs{\sum_\mu r_\mu(g(r_{\mu+1})-g(r_\mu))}\le2e$.
+\end{proof}
+
+\subsection{Binary histories}\label{sub:binary}
+Now we replace reports by bits. The bit $1$ stands for a good report, which is a random point in $[\frac18,\frac14]$. The bit $0$ stands for a bad report, which is a random point in $[\frac34,\frac78]$. The outcome will always be $0$. A \emph{row} is an element of $\{0,1\}^N$. For a row $a$ and $M\ge1$ let $\varrho_M(a)$ be the law of a round with outcome $0$ in which the reports are independent, and expert $j$ reports a uniformly distributed element of
+\[
+\Bigl\{c+\frac\mu{8M}:0\le\mu<M\Bigr\},\qquad c=\tfrac18\text{ if }a_j=1,\quad c=\tfrac34\text{ if }a_j=0.
+\]
+For rows $b_0,\dots,b_{n-1}$ let $P_i^M(b_0,\dots,b_{n-1})=p_i(\varrho_M(b_0),\dots,\varrho_M(b_{n-1}))$.
+
+\begin{lemma}[\lean{abs_nu_le}]\label{lem:mixed}
+Let $M\ge1$, $s<n\le T$ and $k\ge0$. Let $r,r'\in[0,\frac78]$ be two reports of $i$, and let $z,z'$ be two vectors of reports of the others. Let $\lambda$ be the signed measure $(r,z)-(r,z')-(r',z)+(r',z')$ on rounds, where each pair stands for the point mass of a round with these reports and outcome $0$. Put $\lambda$ into slot $s$. Let the slots before $s$ contain probability measures, the slots $v$ with $s<v\le s+k$ measures of the form $\varrho_M(a)$, and the slots after them truthful laws. Then
+\[
+\abs{p_i(\dots,\lambda,\dots)}\le e_k:=\frac{17^k-1}{2M}.
+\]
+\end{lemma}
+\begin{proof}
+We use induction on $k$. Let $k=0$. Consider slot $s$, with reports of the others that are $z$ at the outcome $1$, and either $z$ or $z'$ at the outcome $0$. By Lemma~\ref{lem:weak} this gives two proper pairs. They have the same second function, and so by Lemma~\ref{lem:samev} the mixed difference is $0$.
+
+For the step from $k$ to $k+1$ let $v=s+k+1$. If $v\ge n$ then the case $k$ applies, and $e_k\le e_{k+1}$. Otherwise slot $v$ contains $\varrho_M(a)$. We fix the reports of the others in round $v$, and it suffices to bound the average over the report of $i$. We use the same reports of the others for both outcomes. For each of the four point masses in $\lambda$, Lemma~\ref{lem:weak} in slot $v$ gives a proper pair with values in $[0,1]$. By Lemma~\ref{lem:grid}, the average of $p_i$ over the grid is $\mathcal L_c(g)$ up to $\frac2M$, where $g(b)$ is the value of $p_i$ if slot $v$ contains the truthful law with the outcome probability $b$. The signed sum of the four functions $g$ is at most $e_k$ in absolute value, by the case $k$. So we get the bound $17e_k+\frac8M=e_{k+1}$.
+\end{proof}
+
+\begin{lemma}[\lean{abs_dif_sub_le}, \lean{exists_kernel}]\label{lem:kernel}
+There are functions $P_1,\dots,P_N$ on histories of $n\le T$ rows and positive integers $M_1,M_2,\dots$ such that $P_i=\lim_{m\to\infty}P_i^{M_m}$ for all $i$ and all histories of rows. They satisfy $P_i\ge0$ and $\sum_iP_i=1$. For $0\le s<n$, the difference
+\begin{equation}\label{eq:indep}
+P_i(b_0,\dots,b_{n-1}\text{ with }b_{s,i}=1)-P_i(b_0,\dots,b_{n-1}\text{ with }b_{s,i}=0)
+\end{equation}
+does not depend on the other bits of $b_s$.
+\end{lemma}
+\begin{proof}
+Compare the difference \eqref{eq:indep} for $P_i^M$ and two choices of the other bits of round $s$. If we use the same grid indices $\mu$ in all four terms, then the difference of the two values is an average of mixed differences as in Lemma~\ref{lem:mixed}. All later slots have the form $\varrho_M(a)$, so it is at most $e_n$, and this tends to $0$ for $M\to\infty$. Since $0\le P_i^M\le1$ and there are finitely many histories of rows, there is a sequence $M_1<M_2<\cdots$ along which all $P_i^M$ converge.
+\end{proof}
+
+\subsection{Experts with random skills}\label{sub:hard}
+Let $d\ge0$ and $c>0$ with $d+c\le\frac12$. For $v\in[0,1]$ let
+\begin{equation}\label{eq:skill}
+\phi(v)=-\frac{\log\bigl(1-(1-\frac1N)v\bigr)}{\log N}\in[0,1].
+\end{equation}
+Draw $V_1,\dots,V_N$ uniformly from $[0,1]$ and $\Sigma_1,\dots,\Sigma_N$ uniformly from $\{-1,1\}$, all independent, once for the whole history. We call $\phi(V_i)$ the \emph{skill} of $i$, and let $\pi_i=\frac12+d\,\phi(V_i)$.
+
+Given $V$ and $\Sigma$, the rounds are independent. In each round we draw a fresh sign $\gamma\in\{-1,1\}$ with probabilities $\frac12$. Given $V$, $\Sigma$ and $\gamma$, the bits of the round are independent, and the bit of $j$ is $1$ with probability $\pi_j+\gamma\Sigma_jc\in[0,1]$. So given only $V$ and $\Sigma$, the bit of $j$ is $1$ with probability $\pi_j$, but the bits are correlated.
+
+Fix $V$ and $\Sigma$. Let $\lambda$ be the law of the row of a round, and let $\lambda'$ be the signed measure on rows that gives to a row $a$ the expectation of $\gamma$ times the indicator of the event that the row is $a$. In other words, $\lambda'$ is half the difference of the conditional laws for $\gamma=1$ and $\gamma=-1$. For $n\le T$ we use \eqref{eq:ml} for functions of rows, and let
+\[
+P_i(V,\Sigma)=P_i(\lambda,\dots,\lambda),\qquad C_i(V,\Sigma)=\sum_{s<n}P_i(\lambda,\dots,\underset{\text{slot }s}{\lambda'},\dots,\lambda).
+\]
+So $P_i(V,\Sigma)$ is the probability of $i$ after $n$ random rounds, and $C_i(V,\Sigma)$ is the covariance, given $V$ and $\Sigma$, between the choice of $i$ and the sum of the $n$ signs $\gamma$.
+
+\begin{lemma}[\lean{ml_rowlaw_update}, \lean{hasDerivAt_ml}, \lean{sum_Cv}]\label{lem:effect}
+There is a number $E_i(V,\Sigma)$ that does not depend on $\Sigma_i$ and has the following properties. For fixed $V_j$, $j\ne i$, and $\Sigma$ we have $P_i(V,\Sigma)=f(\pi_i)$ and $E_i(V,\Sigma)=f'(\pi_i)$ for a polynomial $f$ that depends neither on $V_i$ nor on $\Sigma_i$. Moreover,
+\[
+\sum_\Sigma\Sigma_i\,C_i(V,\Sigma)=c\sum_\Sigma E_i(V,\Sigma),
+\]
+where we sum over all $\Sigma\in\{-1,1\}^N$.
+\end{lemma}
+\begin{proof}
+Let $\lambda_i^\circ$ be the signed measure $\delta_{a^1}-\delta_{a^0}$, where $a^1$ is the row in which only the bit of $i$ is $1$, and $a^0$ is the row $0$. By \eqref{eq:indep} and linearity, a change of the bit of $i$ in a slot from $0$ to $1$ changes $P_i$ by the value of $P_i$ with $\lambda_i^\circ$ in this slot, for all measures in the other slots. If the bits in a round are independent with probabilities $\pi'_j$, it follows that $P_i$ is affine in $\pi'_i$, with this value as slope.
+
+We use this for the conditional laws for $\gamma=1$ and $\gamma=-1$. Inside $P_i$, and in one slot after the other, we can replace
+\[
+\lambda\text{ by }\bar\lambda+\pi_i\lambda_i^\circ,\qquad\lambda'\text{ by }\bar\lambda'+\Sigma_ic\,\lambda_i^\circ .
+\]
+Here $\bar\lambda$ and $\bar\lambda'$ arise from $\lambda$ and $\lambda'$ by replacing the bit of $i$ by $0$. They do not depend on $V_i$ and $\Sigma_i$. Let $f(t)$ be the value of $P_i$ with $\bar\lambda+t\lambda_i^\circ$ in all slots, and let
+\[
+E_i(V,\Sigma)=\sum_{s<n}P_i(\dots,\underset{\text{slot }s}{\lambda_i^\circ},\dots)\qquad\text{with }\bar\lambda+\pi_i\lambda_i^\circ\text{ in the other slots}.
+\]
+Then $P_i(V,\Sigma)=f(\pi_i)$ and $E_i(V,\Sigma)=f'(\pi_i)$, and
+\[
+C_i(V,\Sigma)=\sum_{s<n}P_i(\dots,\underset{\text{slot }s}{\bar\lambda'},\dots)+\Sigma_ic\,E_i(V,\Sigma).
+\]
+The first sum does not depend on $\Sigma_i$. Multiply by $\Sigma_i$ and sum over $\Sigma_i=\pm1$, then over the other signs.
+\end{proof}
+
+\begin{lemma}[\lean{abs_sum_rh_le}]\label{lem:randomwalk}
+Let $Q$ be a function of $n$ rows with $\abs Q\le q$. Then
+\[
+\Abs{\sum_{s<n}Q(\lambda,\dots,\underset{\text{slot }s}{\lambda'},\dots,\lambda)}\le q\sqrt n .
+\]
+\end{lemma}
+\begin{proof}
+The sum is the conditional expectation of $Q\cdot\sum_s\gamma_s$, where $\gamma_0,\dots,\gamma_{n-1}$ are the independent signs. By Cauchy--Schwarz $\E\abs{\sum_s\gamma_s}\le\sqrt n$.
+\end{proof}
+
+\subsection{The chosen expert is hardly better than the average}\label{sub:sens}
+Let $\bar\phi=\frac1{\log N}-\frac1{N-1}$. This is the mean of $\phi(V_i)$, but we do not need this fact.
+
+\begin{lemma}[\lean{stein}, \lean{abs_wt_le}]\label{lem:stein}
+There is a continuous function $\psi$ on $[0,1]$ with $\abs\psi\le\frac1{\log N}$ such that for every continuously differentiable $f\colon\R\to\R$
+\[
+\int_0^1(\phi(v)-\bar\phi)\,f\bigl(\tfrac12+d\,\phi(v)\bigr)\,dv=d\int_0^1\psi(v)\,f'\bigl(\tfrac12+d\,\phi(v)\bigr)\,dv .
+\]
+\end{lemma}
+\begin{proof}
+Let $\alpha=1-\frac1N$ and
+\[
+\Psi_0(v)=\frac{(1-\alpha v)\log(1-\alpha v)+\alpha v}{\alpha\log N}.
+\]
+Then $\Psi_0'=\phi$, $\Psi_0(0)=0$ and $\Psi_0(1)=\bar\phi$. By the mean value theorem $\bar\phi$ is a value of $\phi$, and so $\bar\phi\in[0,1]$. Let $\Psi(v)=\bar\phi v-\Psi_0(v)$. Then $\Psi(0)=\Psi(1)=0$ and $\Psi'=\bar\phi-\phi$. Integration by parts gives the formula with $\psi=\Psi\phi'$. Since $\abs{\Psi'}\le1$ we have $\abs{\Psi(v)}\le1-v$. Also $\phi'(v)=\frac\alpha{(1-\alpha v)\log N}$ and $\alpha(1-v)\le1-\alpha v$. So $\abs\psi\le\frac1{\log N}$.
+\end{proof}
+
+\begin{lemma}[\lean{sensitivity}]\label{lem:sens}
+For $n\le T$,
+\[
+\E\sum_{i=1}^N(\phi(V_i)-\bar\phi)\,P_i(V,\Sigma)\le\frac dc\cdot\frac{\sqrt n}{\log N}.
+\]
+\end{lemma}
+\begin{proof}
+All functions of $V$ here are continuous on the cube. Integrate first over $V_i$, and use Lemma~\ref{lem:stein} with the polynomial $f$ of Lemma~\ref{lem:effect}. Then average over $\Sigma$ and use the second part of Lemma~\ref{lem:effect}. This gives
+\[
+\E\bigl[(\phi(V_i)-\bar\phi)P_i(V,\Sigma)\bigr]=d\,\E\bigl[\psi(V_i)E_i(V,\Sigma)\bigr]=\frac dc\,\E\bigl[\psi(V_i)\Sigma_iC_i(V,\Sigma)\bigr].
+\]
+We sum over $i$. For fixed $V$ and $\Sigma$, the sum $\sum_i\psi(V_i)\Sigma_iC_i(V,\Sigma)$ is that of Lemma~\ref{lem:randomwalk} for the function $Q=\sum_i\psi(V_i)\Sigma_iP_i$ of $n$ rows. Since the $P_i$ are nonnegative and have sum $1$, $\abs Q\le\frac1{\log N}$.
+\end{proof}
+
+This is the point where the number of experts enters only through $\log N$. One random walk controls all experts at once.
+
+\begin{lemma}[\lean{best}, \lean{ka_tangent}, \lean{numeric}]\label{lem:best}
+$\E\max_j\phi(V_j)\ge\bar\phi+\frac1{12}$.
+\end{lemma}
+\begin{proof}
+The function $\phi$ is increasing, and $W=\max_jV_j$ has mean $\frac N{N+1}$. For $w\in[0,1]$ we apply $\log y\le y-1$ to $y=\frac{N+1}2(1-(1-\frac1N)w)$, and get
+\[
+\phi(w)\log N\ge\log\frac{N+1}2+\frac{(N-1)(N+1)}{2N}\Bigl(w-\frac N{N+1}\Bigr).
+\]
+So $\E\phi(W)\log N\ge\log\frac{N+1}2$. It remains to show that
+\[
+1+\frac{\log N}{12}\le\log\frac{N+1}2+\frac{\log N}{N-1}.
+\]
+For $N=2,3,4$ this says $1+\frac1{12}\log2\le\log3$, $1\le\log2+\frac5{12}\log3$ and $1\le\log5-\frac{\log2}2$, which follows from $\frac23<\log2<1$, $\log3>\frac{13}{12}$ and $\log5-\frac{\log2}2=\log\frac5{\sqrt2}>\log3$. For $5\le N\le13$ we have $\log\frac{N+1}2\ge\log3>1$ and $\frac1{N-1}\ge\frac1{12}$. For $N\ge8$ we have $\log\frac{N+1}2\ge\log N-\log2$ and $\frac{11}{12}\log N-\log2\ge\frac74\log2>1$.
+\end{proof}
+
+\subsection{End of the proof}
+Suppose that the regret is at most $\mathcal R$ against every adversary, where $\mathcal R\ge0$. Let $\Lambda$ be a law with finite support on the set of possible rounds, and let the $T$ rounds be independent with this law. Every history of $T$ rounds is an adversary, if we read the reports as beliefs, and the regret is at least the regret compared with any fixed expert $J$. Round $n$ is independent of the rounds before it. So averaging over all histories gives (\lean{regret_avg})
+\begin{equation}\label{eq:avg}
+\sum_{n<T}\Bigl(\sum_ip_i(\underbrace{\Lambda,\dots,\Lambda}_n)\,\Lambda(\ell_i)-\Lambda(\ell_J)\Bigr)\le\mathcal R,
+\end{equation}
+where $\Lambda(\ell_i)$ is the mean loss of expert $i$ in a round.
+
+Fix $V$ and $\Sigma$. Let $\Lambda=\Lambda_M$ be the law of a round for which we first draw a row with the law $\lambda$, and then the reports with the law $\varrho_M$ of this row. The mean loss of $i$ is $\ell^0-(\ell^0-\ell^1)\pi_i$, where $\ell^1$ and $\ell^0$ are the averages of $\ell(\cdot,0)$ over the $M$ points of the two grids in $[\frac18,\frac14]$ and $[\frac34,\frac78]$. Since $\ell(\cdot,0)$ is increasing, $\ell^0-\ell^1\ge\Delta$. We insert this into \eqref{eq:avg}, divide by $\ell^0-\ell^1$ and use $\sum_ip_i=1$. Take the limit along the numbers $M_m$ of Lemma~\ref{lem:kernel}. All sums are finite, and $\lambda$ does not depend on $M$. With $P_i^{(n)}(V,\Sigma)$ for the number $P_i(V,\Sigma)$ after $n$ rounds, we get (\lean{skill_le})
+\[
+d\sum_{n<T}\Bigl(\phi(V_J)-\bar\phi-\sum_i(\phi(V_i)-\bar\phi)P_i^{(n)}(V,\Sigma)\Bigr)\le\frac{\mathcal R}\Delta\qquad\text{for all }V,\Sigma\text{ and }J .
+\]
+Take $J$ with the largest $V_J$, and take expectations. By Lemmas~\ref{lem:sens} and~\ref{lem:best} (\lean{average_le})
+\begin{equation}\label{eq:final}
+d\,T\Bigl(\frac1{12}-\frac dc\cdot\frac{\sqrt T}{\log N}\Bigr)\le\frac{\mathcal R}\Delta .
+\end{equation}
+
+\begin{proof}[Proof of Theorem~\ref{thm:main}(ii)]
+Let $m=\min(T,\sqrt T\log N)$, and suppose that the regret is less than $\frac\Delta{2304}m$ against every adversary. We use \eqref{eq:final} with $\mathcal R=\frac\Delta{2304}m$, $d=\frac m{96\,T}\le\frac1{96}$ and $c=\frac12-d\ge\frac{47}{96}$. Then $d\sqrt T\le\frac{\log N}{96}$, and so $\frac dc\cdot\frac{\sqrt T}{\log N}\le\frac1{47}$. Now \eqref{eq:final} says that
+\[
+\frac m{96}\Bigl(\frac1{12}-\frac1{47}\Bigr)\le\frac m{2304}=\frac m{96}\cdot\frac1{24}.
+\]
+But $\frac1{12}-\frac1{47}>\frac1{24}$ and $m>0$, a contradiction.
+\end{proof}
+
+\section{The formal proof}\label{sec:lean}
+
+Theorems~\ref{thm:main} and~\ref{thm:explicit} and Corollary~\ref{cor:sqrt} are formalized in Lean~4 \cite{Lean4} with Mathlib \cite{Mathlib}. The four statements, with all definitions that they use, are in one separate file of about 170 lines, \texttt{HonestChallenge.lean}, which leaves out their proofs. The proofs of the same statements are in separate modules. The formal proof assumes nothing beyond the statements, and uses only Lean's standard axioms: propositional extensionality, quotient soundness and choice. The names of the statements, all in the namespace \lean{HonestForecasters}, are as follows.
+\par\bigskip
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Theorem~\ref{thm:main}(i)&\lean{uniform_upper_bound}\\
+Theorem~\ref{thm:main}(ii)&\lean{lower_bound}\\
+Theorem~\ref{thm:explicit}&\lean{upper_bound}\\
+Corollary~\ref{cor:sqrt}&\lean{no_sqrt_NT_lower_bound}\\
+\bottomrule
+\end{tabular}
+\end{center}
+\bigskip
+
+A mechanism is a structure \lean{Mechanism} that gives for every history of $n\le T$ rounds a point of the standard simplex, with coordinates that are Borel measurable in the history. The random choice itself is not part of the structure, since honesty and expected regret depend only on the probabilities. A belief is a finite sequence of probability measures, and the probability in Definition~\ref{def:honest} is an integral for the product measure. Definition~\ref{def:honest} is called \lean{Mechanism.OnlineICBI}. The regret is the finite sum in the introduction. The number $\Delta$ is \lean{Loss.delta}, and \lean{lower_bound} also says that it is positive.
+
+The names in brackets after the lemmas refer to the same namespace. The formal proof follows the sections above, but some lemmas of this paper correspond to several statements in Lean, or are proved there in a slightly different form. Operators are elements of the group algebra of $\R^N$ (\lean{Op}, \lean{act}), and the number of marks in \lean{E} is counted from above, so that $E_{A,k}$ is \lean{E} with the last argument $k+1$. The estimate \eqref{eq:est} is given by five cases with values \lean{vl} and probabilities \lean{ewt}, and the expectation over the estimates of all rounds is the finite sum \lean{Ev}. The multilinear expressions \eqref{eq:ml} are \lean{ml}, for finitely supported signed weights on any set.
+
+The following is not part of the formalization: the comparison of the definitions with those of \cite{KMM}, the smallest possible regret without incentives and the comparison with it, the remark on small $T$ after Theorem~\ref{thm:main}, and the descriptions in words of followers and bets. Lean proves that a constant $C$ exists. The formula for $C$ in Section~\ref{sub:mech} appears in the proof, but not in the statement.
+
+\begin{thebibliography}{99}
+\bibitem{FPPV} R.~Freeman, D.~M.~Pennock, C.~Podimata and J.~Wortman~Vaughan, \emph{No-regret and incentive-compatible online learning}, in: Proceedings of the 37th International Conference on Machine Learning (ICML 2020), PMLR~119, 2020, 3270--3279; arXiv:2002.08837.
+\bibitem{FGTW} R.~Frongillo, R.~Gomez, A.~Thilagar and B.~Waggoner, \emph{Efficient competitions and online learning with strategic forecasters}, in: Proceedings of the 22nd ACM Conference on Economics and Computation (EC~'21), ACM, 2021, 479--496; arXiv:2102.08358.
+\bibitem{KMM} J.~Komiyama, N.~A.~Mehta and A.~Mortazavi, \emph{No-regret incentive-compatible online learning under exact truthfulness with non-myopic experts}, arXiv:2502.11483, 2025.
+\bibitem{Lean4} L.~de~Moura and S.~Ullrich, \emph{The Lean~4 theorem prover and programming language}, in: Automated Deduction -- CADE~28, Lecture Notes in Comput. Sci.~12699, Springer, 2021, 625--635.
+\bibitem{Mathlib} The mathlib Community, \emph{The Lean mathematical library}, in: Proceedings of the 9th ACM SIGPLAN International Conference on Certified Programs and Proofs (CPP 2020), ACM, 2020, 367--381.
+\bibitem{SU} T.~Steinke and J.~Ullman, \emph{Tight lower bounds for differentially private selection}, arXiv:1704.03024, 2017.
+\bibitem{WFVPK} J.~Witkowski, R.~Freeman, J.~Wortman~Vaughan, D.~M.~Pennock and A.~Krause, \emph{Incentive-compatible forecasting competitions}, Management Science~69 (2023), no.~3, 1354--1374; arXiv:2101.01816.
+\end{thebibliography}
+
+\end{document}
